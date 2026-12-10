@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -200,6 +201,7 @@ fun CompositorWindowFrameNode(
     val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
     val currentHeaderHeightPx by rememberUpdatedState(headerHeightPx)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
+    val hudConfig by remember(ctx) { PerformanceHudPrefs.observe(ctx) }.collectAsState()
     val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
     val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
 
@@ -543,23 +545,12 @@ fun CompositorWindowFrameNode(
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_reload), dividerBefore = true, icon = WindowMenuIcon.RELOAD) {
                                     BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.RELOAD_APP)
                                 })
-                                val hudCfg = io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.configFlow.value
-                                val isHudHookedHere = hudCfg.enabled &&
-                                    hudCfg.fpsTargetMode == io.github.lengsukq.opaldesk.prefs.FpsTargetMode.SPECIFIC_APP &&
-                                    hudCfg.pinnedAppPackage == currentWin.pkg
-                                val hudLabel = if (isHudHookedHere) "Unhook FPS HUD" else "Hook FPS to HUD"
-                                add(WindowHeaderAction(hudLabel, selected = isHudHookedHere, icon = WindowMenuIcon.PIN) {
-                                    io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.update(ctx) { cur ->
-                                        if (isHudHookedHere) {
-                                            cur.copy(fpsTargetMode = io.github.lengsukq.opaldesk.prefs.FpsTargetMode.FOCUSED_WINDOW, pinnedAppPackage = "", pinnedAppLabel = "")
-                                        } else {
-                                            cur.copy(
-                                                enabled = true,
-                                                fpsTargetMode = io.github.lengsukq.opaldesk.prefs.FpsTargetMode.SPECIFIC_APP,
-                                                pinnedAppPackage = currentWin.pkg,
-                                                pinnedAppLabel = currentWin.title.ifBlank { currentWin.pkg.substringAfterLast('.') },
-                                            )
-                                        }
+                                val hudOn = hudConfig.enabledApps.contains(currentWin.pkg)
+                                val hudLabel = if (hudOn) "Hide Performance HUD" else "Show Performance HUD"
+                                add(WindowHeaderAction(hudLabel, selected = hudOn, icon = WindowMenuIcon.PIN) {
+                                    PerformanceHudPrefs.update(ctx) { cur ->
+                                        val apps = if (hudOn) cur.enabledApps - currentWin.pkg else cur.enabledApps + currentWin.pkg
+                                        cur.copy(enabled = true, enabledApps = apps)
                                     }
                                 })
 
@@ -628,19 +619,35 @@ fun CompositorWindowFrameNode(
             )
             }
 
-            // Live VirtualDisplay TextureView Surface Host
-            WindowSurfaceHost(
-                window = window,
-                headerHeightPx = headerHeightPx,
-                onTouchFocusRequested = {
-                    BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
-                },
-                occludedByFullscreen = occludedByFullscreen,
-                resizeCommitToken = resizeCommitToken,
-                resizeCommitShrink = resizeCommitShrink,
-                topCropPreviewDp = topCropPreviewDp,
-                modifier = Modifier.weight(1f),
-            )
+            // Live VirtualDisplay TextureView Surface Host. The HUD is mounted inside this
+            // content box so it tracks the window through move/resize instead of floating globally.
+            Box(Modifier.weight(1f)) {
+                WindowSurfaceHost(
+                    window = window,
+                    headerHeightPx = headerHeightPx,
+                    onTouchFocusRequested = {
+                        BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
+                    },
+                    occludedByFullscreen = occludedByFullscreen,
+                    resizeCommitToken = resizeCommitToken,
+                    resizeCommitShrink = resizeCommitShrink,
+                    topCropPreviewDp = topCropPreviewDp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (hudConfig.enabled && hudConfig.enabledApps.contains(currentWin.pkg) &&
+                    currentWin.isLive && !currentWin.isMinimized
+                ) {
+                    MetalPerformanceHudOverlay(
+                        config = hudConfig,
+                        windowId = currentWin.windowId,
+                        taskId = currentWin.taskId,
+                        pkg = currentWin.pkg,
+                        windowLabel = currentWin.title.ifBlank { currentWin.pkg.substringAfterLast('.') },
+                        windowWidth = currentWin.contentWidth,
+                        windowHeight = currentWin.contentHeight,
+                    )
+                }
+            }
         }
 
         // 8-Way Live GPU Resize Handles (pure GPU frame preview during drag; single atomic VirtualDisplay resize on commit)

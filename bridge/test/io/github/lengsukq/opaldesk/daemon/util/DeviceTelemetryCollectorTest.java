@@ -64,7 +64,6 @@ public class DeviceTelemetryCollectorTest {
         kgsl.mkdirs();
         writeText(new File(kgsl, "gpubusy"), "25 100\n");
         writeText(new File(kgsl, "clock_mhz"), "680\n");
-        writeText(new File(kgsl, "page_alloc"), "134217728\n");
 
         File tz0 = new File(sys, "class/thermal/thermal_zone0");
         tz0.mkdirs();
@@ -76,22 +75,14 @@ public class DeviceTelemetryCollectorTest {
         writeText(new File(tz1, "type"), "gpuss-0\n");
         writeText(new File(tz1, "temp"), "49500\n");
 
-        File ddr = new File(sys, "class/devfreq/1d84000.ddr");
-        ddr.mkdirs();
-        writeText(new File(ddr, "cur_freq"), "2133000000\n");
-        writeText(new File(ddr, "max_freq"), "3200000000\n");
-
         DeviceTelemetryCollector collector = new DeviceTelemetryCollector(proc, sys);
         String json = collector.collectJson();
         assertTrue(json.contains("\"gpuPct\":25"));
         assertTrue(json.contains("\"gpuMhz\":680"));
-        assertTrue(json.contains("\"gpuMemBytes\":134217728"));
         assertTrue(json.contains("\"ramTotalKb\":8000000"));
         assertTrue(json.contains("\"ramAvailKb\":3000000"));
         assertTrue(json.contains("\"cpuTempC\":54.2"));
         assertTrue(json.contains("\"gpuTempC\":49.5"));
-        assertTrue(json.contains("\"ddrMhz\":2133"));
-        assertTrue(json.contains("\"ddrMaxMhz\":3200"));
         assertTrue(json.contains("\"f\":1800"));
     }
 

@@ -142,6 +142,7 @@ object BridgeProtocol {
         const val PREPARE_UNINSTALL = 66
         const val AUTOMATION_TAP = 67
         const val GET_DEVICE_TELEMETRY = 106
+        const val GET_WINDOW_FPS = 107
         const val SHUTDOWN = 99
     }
 

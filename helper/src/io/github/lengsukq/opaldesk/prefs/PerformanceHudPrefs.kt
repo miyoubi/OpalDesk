@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class HudCorner(val id: Int) {
@@ -28,16 +29,6 @@ enum class HudScale(val id: Int, val factor: Float) {
     }
 }
 
-enum class FpsTargetMode(val id: Int) {
-    COMPOSITOR(0),
-    FOCUSED_WINDOW(1),
-    SPECIFIC_APP(2);
-
-    companion object {
-        fun fromId(id: Int): FpsTargetMode = entries.firstOrNull { it.id == id } ?: FOCUSED_WINDOW
-    }
-}
-
 data class PerformanceHudConfig(
     val enabled: Boolean = false,
     val corner: HudCorner = HudCorner.TOP_RIGHT,
@@ -47,9 +38,7 @@ data class PerformanceHudConfig(
     val scale: HudScale = HudScale.STANDARD,
     val refreshIntervalMs: Int = 1000,
     val touchPassThrough: Boolean = false,
-    val fpsTargetMode: FpsTargetMode = FpsTargetMode.FOCUSED_WINDOW,
-    val pinnedAppPackage: String = "",
-    val pinnedAppLabel: String = "",
+    val enabledApps: Set<String> = emptySet(),
     val showDeviceSpecs: Boolean = true,
     val showFpsAndGraph: Boolean = true,
     val showCpuCores: Boolean = true,
@@ -57,7 +46,6 @@ data class PerformanceHudConfig(
     val showTemperatures: Boolean = true,
     val showMemory: Boolean = true,
     val showBatteryPower: Boolean = true,
-    val showDdrSpeed: Boolean = true,
 ) {
     fun toJsonString(): String = JSONObject().apply {
         put("enabled", enabled)
@@ -68,9 +56,7 @@ data class PerformanceHudConfig(
         put("scale", scale.id)
         put("refreshMs", refreshIntervalMs)
         put("passThrough", touchPassThrough)
-        put("fpsMode", fpsTargetMode.id)
-        put("pinnedPkg", pinnedAppPackage)
-        put("pinnedLabel", pinnedAppLabel)
+        put("apps", JSONArray().apply { enabledApps.sorted().forEach { put(it) } })
         put("showSpecs", showDeviceSpecs)
         put("showFps", showFpsAndGraph)
         put("showCpu", showCpuCores)
@@ -78,7 +64,6 @@ data class PerformanceHudConfig(
         put("showTemp", showTemperatures)
         put("showMem", showMemory)
         put("showBat", showBatteryPower)
-        put("showDdr", showDdrSpeed)
     }.toString()
 
     companion object {
@@ -86,6 +71,13 @@ data class PerformanceHudConfig(
             if (raw.isNullOrBlank()) return PerformanceHudConfig()
             return runCatching {
                 val j = JSONObject(raw)
+                val apps = j.optJSONArray("apps")
+                val monitoredApps = if (apps != null) {
+                    (0 until apps.length()).mapNotNull { apps.optString(it, "").takeIf { s -> s.isNotBlank() } }.toSet()
+                } else {
+                    // Migrate the old single pinned app from the first HUD revision.
+                    j.optString("pinnedPkg", "").takeIf { it.isNotBlank() }?.let(::setOf) ?: emptySet()
+                }
                 PerformanceHudConfig(
                     enabled = j.optBoolean("enabled", false),
                     corner = HudCorner.fromId(j.optInt("corner", HudCorner.TOP_RIGHT.id)),
@@ -101,9 +93,7 @@ data class PerformanceHudConfig(
                         }
                     },
                     touchPassThrough = j.optBoolean("passThrough", false),
-                    fpsTargetMode = FpsTargetMode.fromId(j.optInt("fpsMode", FpsTargetMode.FOCUSED_WINDOW.id)),
-                    pinnedAppPackage = j.optString("pinnedPkg", ""),
-                    pinnedAppLabel = j.optString("pinnedLabel", ""),
+                    enabledApps = monitoredApps,
                     showDeviceSpecs = j.optBoolean("showSpecs", true),
                     showFpsAndGraph = j.optBoolean("showFps", true),
                     showCpuCores = j.optBoolean("showCpu", true),
@@ -111,7 +101,6 @@ data class PerformanceHudConfig(
                     showTemperatures = j.optBoolean("showTemp", true),
                     showMemory = j.optBoolean("showMem", true),
                     showBatteryPower = j.optBoolean("showBat", true),
-                    showDdrSpeed = j.optBoolean("showDdr", true),
                 )
             }.getOrDefault(PerformanceHudConfig())
         }

@@ -22,8 +22,6 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
-import io.github.lengsukq.opaldesk.compositor.WindowFpsTracker
-import io.github.lengsukq.opaldesk.prefs.FpsTargetMode
 import io.github.lengsukq.opaldesk.prefs.HudCorner
 import io.github.lengsukq.opaldesk.prefs.HudScale
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
@@ -48,8 +46,8 @@ internal fun PerformanceHudSettingsGroup(
     val scene by bridge.sceneFlow.collectAsState()
     var installedApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
 
-    LaunchedEffect(hud.enabled, hud.fpsTargetMode) {
-        if (hud.enabled && hud.fpsTargetMode == FpsTargetMode.SPECIFIC_APP && installedApps.isEmpty()) {
+    LaunchedEffect(hud.enabled) {
+        if (hud.enabled && installedApps.isEmpty()) {
             installedApps = withContext(Dispatchers.IO) {
                 AppCatalogRepository.loadLaunchableApps(ctx).take(16)
             }
@@ -61,8 +59,8 @@ internal fun PerformanceHudSettingsGroup(
     ) {
         OpalSwitchRow(
             title = if (isZh) "启用性能监控浮层" else "Enable Performance HUD",
-            subtitle = if (isZh) "显示 FPS 曲线、全核 CPU/频率、GPU、温度、RAM、功耗与 DDR 速率"
-            else "Show FPS graph, per-core CPU & clocks, GPU, temps, RAM, power & DDR",
+            subtitle = if (isZh) "在已开启的应用窗口上显示 FPS 曲线、CPU、GPU、温度、RAM 与功耗"
+            else "Show FPS, CPU, GPU, temps, RAM and power inside enabled app windows",
             checked = hud.enabled,
             onCheckedChange = { enabled ->
                 PerformanceHudPrefs.update(ctx) { it.copy(enabled = enabled) }
@@ -72,77 +70,65 @@ internal fun PerformanceHudSettingsGroup(
         if (hud.enabled) {
             DexSettingsDivider()
             OpalText(
-                text = if (isZh) "FPS 挂钩目标" else "FPS Hook Target",
+                text = if (isZh) "监控应用（可多选，浮层显示在窗口内）"
+                else "Monitored Apps (multi-select, HUD overlays each window)",
                 fontSize = 12.5.sp,
                 color = OpalPalette.TextSecondary,
             )
-            OpalSegmentedRow(
-                options = if (isZh) listOf("合成器全局", "当前焦点窗口", "指定应用")
-                else listOf("Compositor", "Focused Win", "Specific App"),
-                selectedIndex = hud.fpsTargetMode.id,
-                onSelect = { idx ->
-                    val mode = FpsTargetMode.fromId(idx)
-                    WindowFpsTracker.resetAllMinMax()
-                    PerformanceHudPrefs.update(ctx) { it.copy(fpsTargetMode = mode) }
-                },
-            )
-
-            if (hud.fpsTargetMode == FpsTargetMode.SPECIFIC_APP) {
-                val running = scene.visibleWindows.distinctBy { it.pkg }
-                if (running.isNotEmpty()) {
-                    OpalText(
-                        text = if (isZh) "运行中窗口" else "Running Windows",
-                        fontSize = 11.5.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        running.forEach { win ->
-                            val selected = hud.pinnedAppPackage == win.pkg
-                            DexSettingsInlineChip(
-                                label = win.title.ifBlank { win.pkg.substringAfterLast('.') },
-                                selected = selected,
-                                onClick = {
-                                    WindowFpsTracker.resetAllMinMax()
-                                    PerformanceHudPrefs.update(ctx) {
-                                        it.copy(
-                                            pinnedAppPackage = win.pkg,
-                                            pinnedAppLabel = win.title.ifBlank { win.pkg.substringAfterLast('.') },
-                                        )
+            val running = scene.visibleWindows.distinctBy { it.pkg }
+            if (running.isNotEmpty()) {
+                OpalText(
+                    text = if (isZh) "运行中窗口" else "Running Windows",
+                    fontSize = 11.5.sp,
+                    color = OpalPalette.TextSecondary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    running.forEach { win ->
+                        DexSettingsInlineChip(
+                            label = win.title.ifBlank { win.pkg.substringAfterLast('.') },
+                            selected = hud.enabledApps.contains(win.pkg),
+                            onClick = {
+                                PerformanceHudPrefs.update(ctx) { cur ->
+                                    val apps = if (hud.enabledApps.contains(win.pkg)) {
+                                        cur.enabledApps - win.pkg
+                                    } else {
+                                        cur.enabledApps + win.pkg
                                     }
-                                },
-                            )
-                        }
+                                    cur.copy(enabled = true, enabledApps = apps)
+                                }
+                            },
+                        )
                     }
                 }
-                if (installedApps.isNotEmpty()) {
-                    OpalText(
-                        text = if (isZh) "或选择应用" else "Or Pick App",
-                        fontSize = 11.5.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        installedApps.forEach { app ->
-                            val selected = hud.pinnedAppPackage == app.pkg
-                            DexSettingsInlineChip(
-                                label = app.label,
-                                selected = selected,
-                                onClick = {
-                                    WindowFpsTracker.resetAllMinMax()
-                                    PerformanceHudPrefs.update(ctx) {
-                                        it.copy(
-                                            pinnedAppPackage = app.pkg,
-                                            pinnedAppLabel = app.label,
-                                        )
+            }
+            if (installedApps.isNotEmpty()) {
+                OpalText(
+                    text = if (isZh) "或选择应用" else "Or Pick App",
+                    fontSize = 11.5.sp,
+                    color = OpalPalette.TextSecondary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    installedApps.forEach { app ->
+                        DexSettingsInlineChip(
+                            label = app.label,
+                            selected = hud.enabledApps.contains(app.pkg),
+                            onClick = {
+                                PerformanceHudPrefs.update(ctx) { cur ->
+                                    val apps = if (hud.enabledApps.contains(app.pkg)) {
+                                        cur.enabledApps - app.pkg
+                                    } else {
+                                        cur.enabledApps + app.pkg
                                     }
-                                },
-                            )
-                        }
+                                    cur.copy(enabled = true, enabledApps = apps)
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -275,7 +261,7 @@ internal fun PerformanceHudSettingsGroup(
                     onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showCpuCores = v) } },
                 )
                 OpalSwitchRow(
-                    title = if (isZh) "GPU 负载、频率与显存" else "GPU Usage, Clock & Memory",
+                    title = if (isZh) "GPU 负载与频率" else "GPU Usage & Clock",
                     subtitle = "",
                     checked = hud.showGpu,
                     onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showGpu = v) } },
@@ -285,12 +271,6 @@ internal fun PerformanceHudSettingsGroup(
                     subtitle = "",
                     checked = hud.showMemory,
                     onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showMemory = v) } },
-                )
-                OpalSwitchRow(
-                    title = if (isZh) "DDR 内存总线频率" else "DDR Speed",
-                    subtitle = "",
-                    checked = hud.showDdrSpeed,
-                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showDdrSpeed = v) } },
                 )
                 OpalSwitchRow(
                     title = if (isZh) "CPU / GPU / 电池温度" else "CPU / GPU / Battery Temps",

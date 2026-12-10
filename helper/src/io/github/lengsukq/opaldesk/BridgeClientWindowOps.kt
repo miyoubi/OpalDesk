@@ -555,6 +555,19 @@ internal fun BridgeClient.fetchDeviceTelemetryJsonImpl(): String {
     ) { it.readString().orEmpty() }.orEmpty()
 }
 
+internal fun BridgeClient.fetchWindowFpsJsonImpl(taskId: Int, pkg: String): String {
+    val svc = getService() ?: return ""
+    return transact(
+        svc,
+        BridgeProtocol.Tx.GET_WINDOW_FPS,
+        oneway = false,
+        writeArgs = { data ->
+            data.writeInt(taskId)
+            data.writeString(pkg)
+        },
+    ) { it.readString().orEmpty() }.orEmpty()
+}
+
 internal fun BridgeClient.syncDaemonLogsThrottledLocked(minIntervalMs: Long, maxLines: Int = 350) {
     val now = android.os.SystemClock.uptimeMillis()
     synchronized(daemonLogSyncLock) {
