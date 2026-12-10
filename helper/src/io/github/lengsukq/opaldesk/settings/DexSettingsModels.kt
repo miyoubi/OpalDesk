@@ -161,7 +161,9 @@ object DexSettingsCatalog {
             subtitleEn = "Shizuku/daemon status, logs & troubleshooting",
             keywords = listOf(
                 "引擎", "守护进程", "shizuku", "root", "诊断", "日志", "上传", "faq", "帮助", "协议",
+                "性能", "监控", "hud", "fps", "cpu", "gpu", "温度", "内存", "功耗", "ddr", "metal",
                 "engine", "daemon", "diagnostics", "logs", "upload", "help", "protocol",
+                "performance", "monitor", "temperature", "ram", "power", "battery",
             ),
             badgeColor = Color(0xFF64748B),
             glyph = ChromeGlyph.CONTROL_CENTER,

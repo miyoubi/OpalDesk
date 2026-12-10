@@ -151,6 +151,7 @@ public final class BridgeProtocol {
     public static final int TX_PREPARE_WIDGET_ACTION = 65;
     public static final int TX_PREPARE_UNINSTALL = 66;
     public static final int TX_AUTOMATION_TAP = 67;
+    public static final int TX_GET_DEVICE_TELEMETRY = 106;
     public static final int TX_SHUTDOWN = 99;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----

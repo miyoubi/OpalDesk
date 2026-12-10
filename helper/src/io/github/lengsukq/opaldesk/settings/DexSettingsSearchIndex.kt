@@ -86,6 +86,8 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.WINDOWS, "按常用频率排序应用", "Sort Apps by Usage"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "显示桌面使用指南图标", "Show Guide Icon"),
         DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "引擎与激活", "Engine & Activation"),
+        DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "性能监控 HUD（Metal 风格）", "Performance Monitor HUD (Metal Style)"),
+        DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "FPS 挂钩目标", "FPS Hook Target"),
         DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "启动时自动通过 Shizuku 激活", "Auto-activate via Shizuku"),
         DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "启动时自动尝试 Root 激活", "Auto-activate via Root"),
         DexSettingResult(DexSettingsCategory.SYSTEM_DIAG, "诊断与帮助", "Diagnostics & Help"),

@@ -672,6 +672,8 @@ internal fun DexSystemDiagSettingsSection(
         )
     }
 
+    PerformanceHudSettingsGroup(bridge = bridge, isZh = isZh)
+
     // Keep the negotiated protocol with engine diagnostics; application details live under About.
     DexSettingsGroupCard(
         title = if (isZh) "诊断与帮助" else "Diagnostics & Help",

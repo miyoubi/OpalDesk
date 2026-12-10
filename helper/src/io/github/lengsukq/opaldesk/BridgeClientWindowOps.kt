@@ -545,6 +545,16 @@ internal fun BridgeClient.fetchDaemonLogsImpl(maxLines: Int): String {
     return logs
 }
 
+internal fun BridgeClient.fetchDeviceTelemetryJsonImpl(): String {
+    val svc = getService() ?: return ""
+    return transact(
+        svc,
+        BridgeProtocol.Tx.GET_DEVICE_TELEMETRY,
+        oneway = false,
+        writeArgs = {},
+    ) { it.readString().orEmpty() }.orEmpty()
+}
+
 internal fun BridgeClient.syncDaemonLogsThrottledLocked(minIntervalMs: Long, maxLines: Int = 350) {
     val now = android.os.SystemClock.uptimeMillis()
     synchronized(daemonLogSyncLock) {

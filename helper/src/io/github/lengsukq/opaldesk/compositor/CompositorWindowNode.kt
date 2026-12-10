@@ -543,6 +543,25 @@ fun CompositorWindowFrameNode(
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_reload), dividerBefore = true, icon = WindowMenuIcon.RELOAD) {
                                     BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.RELOAD_APP)
                                 })
+                                val hudCfg = io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.configFlow.value
+                                val isHudHookedHere = hudCfg.enabled &&
+                                    hudCfg.fpsTargetMode == io.github.lengsukq.opaldesk.prefs.FpsTargetMode.SPECIFIC_APP &&
+                                    hudCfg.pinnedAppPackage == currentWin.pkg
+                                val hudLabel = if (isHudHookedHere) "Unhook FPS HUD" else "Hook FPS to HUD"
+                                add(WindowHeaderAction(hudLabel, selected = isHudHookedHere, icon = WindowMenuIcon.PIN) {
+                                    io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.update(ctx) { cur ->
+                                        if (isHudHookedHere) {
+                                            cur.copy(fpsTargetMode = io.github.lengsukq.opaldesk.prefs.FpsTargetMode.FOCUSED_WINDOW, pinnedAppPackage = "", pinnedAppLabel = "")
+                                        } else {
+                                            cur.copy(
+                                                enabled = true,
+                                                fpsTargetMode = io.github.lengsukq.opaldesk.prefs.FpsTargetMode.SPECIFIC_APP,
+                                                pinnedAppPackage = currentWin.pkg,
+                                                pinnedAppLabel = currentWin.title.ifBlank { currentWin.pkg.substringAfterLast('.') },
+                                            )
+                                        }
+                                    }
+                                })
 
                             }
                             onOpenHeaderMenu(WindowHeaderMenuRequest(window.windowId, anchor, actions))

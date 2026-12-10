@@ -49,6 +49,8 @@ public final class BridgeBinderService extends Binder {
     private final TaskApiAdapter taskApi;
     private final OpalCastCompositorBridge remoteBridge;
     private final Runnable shutdownTrigger;
+    private final io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector telemetryCollector =
+            new io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector();
     private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "OpalBinderHotspot");
         t.setDaemon(true);
@@ -1367,6 +1369,10 @@ public final class BridgeBinderService extends Binder {
                     SystemClock.sleep(150L);
                     System.exit(0);
                 }, "OpalUninstallExit").start();
+                return true;
+            }
+            case BridgeProtocol.TX_GET_DEVICE_TELEMETRY: {
+                if (reply != null) reply.writeString(telemetryCollector.collectJson());
                 return true;
             }
             case BridgeProtocol.TX_SHUTDOWN: {

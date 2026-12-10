@@ -591,6 +591,23 @@ internal fun BoxScope.WorkspaceOverlayHost(
     }
 
     // Crisp macOS Arrow Cursor Overlay (for External Monitor Presentation Trackpad / Mouse mode)
+    val perfHudConfig by remember(ctx) { io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.observe(ctx) }.collectAsState()
+    MetalPerformanceHudOverlay(
+        config = perfHudConfig,
+        scene = scene,
+        daemonConnected = status.connected,
+        canvasW = canvasW,
+        canvasH = canvasH,
+        densityVal = densityVal,
+        refreshHz = actualRefreshHz,
+        isExternalMonitor = isExternalMonitor,
+        topInsetDp = effectiveTopWorkInsetDp,
+        bottomInsetDp = effectiveDockInsetDp,
+        leftInsetDp = dockEdgeInsets.left,
+        rightInsetDp = dockEdgeInsets.right,
+        modifier = Modifier.zIndex(10_060f),
+    )
+
     virtualCursorPx?.let { pos ->
         Box(modifier = Modifier.fillMaxSize().zIndex(10_070f)) {
             MacVirtualPointerCursor(positionPx = pos)
