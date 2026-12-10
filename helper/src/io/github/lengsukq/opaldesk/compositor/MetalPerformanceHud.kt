@@ -1,0 +1,522 @@
+package io.github.lengsukq.opaldesk.compositor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.prefs.HudCorner
+import io.github.lengsukq.opaldesk.prefs.PerformanceHudConfig
+import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
+import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import io.github.lengsukq.opaldesk.ui.OpalText
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val MetalBgBase = Color(0xFF0A0C10)
+private val MetalBorder = Color(0x28FFFFFF)
+private val MetalWhite = Color(0xFFF2F4F8)
+private val MetalMuted = Color(0xFF9BA3B0)
+private val MetalRed = Color(0xFFE55B5B)
+private val MetalCyan = Color(0xFF569CD6)
+private val MetalGreen = Color(0xFF6AE07A)
+private val MetalAmber = Color(0xFFF2B84B)
+private val MetalSky = Color(0xFF9CDCFE)
+
+@Composable
+internal fun BoxScope.MetalPerformanceHudOverlay(
+    config: PerformanceHudConfig,
+    scene: CompositorScene,
+    daemonConnected: Boolean,
+    canvasW: Int,
+    canvasH: Int,
+    densityVal: Float,
+    refreshHz: Int,
+    isExternalMonitor: Boolean,
+    topInsetDp: Float,
+    bottomInsetDp: Float,
+    leftInsetDp: Float,
+    rightInsetDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    if (!config.enabled) return
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val snap = rememberPerformanceHudSnapshot(
+        config = config,
+        scene = scene,
+        daemonConnected = daemonConnected,
+        canvasW = canvasW,
+        canvasH = canvasH,
+        densityScale = densityVal,
+        refreshHz = refreshHz,
+        isExternalMonitor = isExternalMonitor,
+    )
+
+    val alignment = when (config.corner) {
+        HudCorner.TOP_LEFT -> Alignment.TopStart
+        HudCorner.TOP_RIGHT -> Alignment.TopEnd
+        HudCorner.BOTTOM_LEFT -> Alignment.BottomStart
+        HudCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
+    }
+
+    var dragX by remember(config.dragOffsetXdp) { mutableFloatStateOf(config.dragOffsetXdp) }
+    var dragY by remember(config.dragOffsetYdp) { mutableFloatStateOf(config.dragOffsetYdp) }
+
+    val scale = config.scale.factor
+    val widthDp = (268f * scale).dp
+    val fontSize = (10.5f * scale).sp
+    val smallFontSize = (9.2f * scale).sp
+    val shape = RoundedCornerShape(7.dp)
+
+    val dragModifier = if (config.touchPassThrough) {
+        Modifier
+    } else {
+        Modifier.pointerInput(config.corner) {
+            detectDragGestures(
+                onDragEnd = {
+                    PerformanceHudPrefs.update(ctx) {
+                        it.copy(dragOffsetXdp = dragX, dragOffsetYdp = dragY)
+                    }
+                },
+            ) { change, dragAmount ->
+                change.consume()
+                dragX = (dragX + dragAmount.x / density.density).coerceIn(-1200f, 1200f)
+                dragY = (dragY + dragAmount.y / density.density).coerceIn(-1200f, 1200f)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .align(alignment)
+            .padding(
+                top = (topInsetDp + 10f).dp,
+                bottom = (bottomInsetDp + 10f).dp,
+                start = (leftInsetDp + 10f).dp,
+                end = (rightInsetDp + 10f).dp,
+            )
+            .offset {
+                IntOffset(
+                    (dragX * density.density).roundToInt(),
+                    (dragY * density.density).roundToInt(),
+                )
+            }
+            .width(widthDp)
+            .clip(shape)
+            .background(MetalBgBase.copy(alpha = config.opacity))
+            .border(1.dp, MetalBorder, shape)
+            .then(dragModifier)
+            .padding(horizontal = (8f * scale).dp, vertical = (7f * scale).dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy((2.5f * scale).dp)) {
+            if (config.showDeviceSpecs) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OpalText(
+                        text = snap.deviceTitle.ifBlank { "Android" },
+                        color = MetalWhite,
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OpalText(
+                        text = "[${snap.resolutionLabel}]",
+                        color = MetalWhite,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OpalText(
+                            text = snap.modeLabel.substringBefore(' '),
+                            color = MetalWhite,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = snap.modeLabel.substringAfter(' ', "Composited"),
+                            color = MetalRed,
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    OpalText(
+                        text = "${snap.refreshHz}Hz",
+                        color = MetalWhite,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            if (config.showFpsAndGraph) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OpalText(
+                        text = if (snap.fpsHookedWindow) "FPS (${snap.fpsTargetLabel}):" else "FPS:",
+                        color = MetalWhite,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OpalText(
+                            text = String.format(Locale.US, "%5.1f", snap.fps),
+                            color = MetalWhite,
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = "[",
+                            color = MetalMuted,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = String.format(Locale.US, "%.0f", snap.minFps),
+                            color = MetalRed,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = String.format(Locale.US, "%.0f", snap.maxFps),
+                            color = MetalGreen,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = "]",
+                            color = MetalMuted,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "Pre:",
+                        color = MetalCyan,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    OpalText(
+                        text = String.format(Locale.US, "%.2f ms  [%s]", snap.frameTimeMs, snap.fpsTargetLabel),
+                        color = MetalCyan,
+                        fontSize = smallFontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (config.showCpuCores) {
+                val cpuStr = if (snap.cpuPct >= 0) "${snap.cpuPct}%" else "—"
+                val cpuTempStr = if (snap.cpuTempC.isFinite()) PerformanceHudParser.formatTemp(snap.cpuTempC) else ""
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "CPU:  $cpuStr",
+                        color = MetalCyan,
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    if (cpuTempStr.isNotEmpty()) {
+                        OpalText(
+                            text = "[$cpuTempStr]",
+                            color = if (snap.cpuTempC >= 75f) MetalRed else MetalAmber,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+                if (snap.cores.isNotEmpty()) {
+                    val rows = snap.cores.chunked(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        rows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                pair.forEach { core ->
+                                    val uStr = if (!core.online) "off" else if (core.usagePct >= 0) "${core.usagePct}%" else "—"
+                                    val fStr = if (!core.online) "" else PerformanceHudParser.formatFreqMhz(core.curFreqMhz)
+                                    OpalText(
+                                        text = "C${core.index} $uStr $fStr",
+                                        color = if (!core.online) MetalMuted else MetalSky,
+                                        fontSize = smallFontSize,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (config.showGpu) {
+                val gpuPctStr = if (snap.gpuPct >= 0) "${snap.gpuPct}%" else "—"
+                val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
+                val gpuMemStr = PerformanceHudParser.formatBytesCompact(snap.gpuMemBytes)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "GPU:  $gpuPctStr",
+                        color = MetalGreen,
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    OpalText(
+                        text = "[$gpuFreqStr · GMem $gpuMemStr]",
+                        color = MetalGreen,
+                        fontSize = smallFontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (config.showMemory) {
+                val usedStr = PerformanceHudParser.formatBytesCompact(snap.ramUsedBytes)
+                val freeStr = PerformanceHudParser.formatBytesCompact(snap.ramFreeBytes)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "Mem:  $usedStr",
+                        color = MetalWhite,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    OpalText(
+                        text = "[Free $freeStr]",
+                        color = MetalGreen,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            if (config.showDdrSpeed) {
+                val ddrCur = PerformanceHudParser.formatDdrSpeed(snap.ddrMhz)
+                val ddrMax = if (snap.ddrMaxMhz > 0) "Max ${snap.ddrMaxMhz}MHz" else "—"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "DDR:  $ddrCur",
+                        color = MetalSky,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    OpalText(
+                        text = "[$ddrMax]",
+                        color = MetalMuted,
+                        fontSize = smallFontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            if (config.showTemperatures) {
+                val cTemp = PerformanceHudParser.formatTemp(snap.cpuTempC)
+                val gTemp = PerformanceHudParser.formatTemp(snap.gpuTempC)
+                val bTemp = PerformanceHudParser.formatTemp(snap.batTempC)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "Temp:",
+                        color = MetalAmber,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    OpalText(
+                        text = "CPU $cTemp · GPU $gTemp · BAT $bTemp",
+                        color = MetalWhite,
+                        fontSize = smallFontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (config.showBatteryPower) {
+                val batStr = if (snap.batteryPct >= 0) "${snap.batteryPct}%" else "—"
+                val wattStr = if (snap.powerWatts.isFinite()) {
+                    val sign = if (snap.isCharging) "+" else "-"
+                    String.format(Locale.US, "%s%.1fW", sign, abs(snap.powerWatts))
+                } else {
+                    "—W"
+                }
+                val maStr = if (snap.currentMa != 0) "${snap.currentMa}mA" else ""
+                val powerColor = if (snap.isCharging) MetalGreen else MetalAmber
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OpalText(
+                        text = "Pwr:  $batStr  $wattStr",
+                        color = powerColor,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    if (maStr.isNotEmpty()) {
+                        OpalText(
+                            text = "[$maStr]",
+                            color = MetalMuted,
+                            fontSize = smallFontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+
+            if (config.showFpsAndGraph) {
+                Spacer(Modifier.height(2.dp))
+                MetalPerfSparklineGraph(
+                    fpsHistory = snap.fpsHistory,
+                    frameTimeHistory = snap.frameTimeHistory,
+                    maxRefreshHz = snap.refreshHz.coerceAtLeast(60).toFloat(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((38f * scale).dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetalPerfSparklineGraph(
+    fpsHistory: List<Float>,
+    frameTimeHistory: List<Float>,
+    maxRefreshHz: Float,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@Canvas
+
+        // Vertical gridlines + axes (matching Metal Performance HUD)
+        val gridColor = Color.White.copy(alpha = 0.25f)
+        val axisColor = Color.White.copy(alpha = 0.75f)
+        val cols = 10
+        for (i in 0..cols) {
+            val x = (w * i) / cols
+            drawLine(
+                color = if (i == 0) axisColor else gridColor,
+                start = Offset(x, 0f),
+                end = Offset(x, h),
+                strokeWidth = if (i == 0) 1.5f else 1f,
+            )
+        }
+        drawLine(
+            color = axisColor,
+            start = Offset(0f, h - 1f),
+            end = Offset(w, h - 1f),
+            strokeWidth = 1.5f,
+        )
+
+        if (fpsHistory.size >= 2) {
+            val fpsPath = Path()
+            val n = fpsHistory.size
+            for (i in 0 until n) {
+                val x = (w * i) / (n - 1).coerceAtLeast(1)
+                val norm = (fpsHistory[i] / maxRefreshHz).coerceIn(0f, 1f)
+                val y = h - 2f - norm * (h - 6f)
+                if (i == 0) fpsPath.moveTo(x, y) else fpsPath.lineTo(x, y)
+            }
+            drawPath(
+                path = fpsPath,
+                color = MetalGreen,
+                style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+
+        if (frameTimeHistory.size >= 2) {
+            val ftPath = Path()
+            val n = frameTimeHistory.size
+            val maxFt = 50f
+            for (i in 0 until n) {
+                val x = (w * i) / (n - 1).coerceAtLeast(1)
+                val norm = (frameTimeHistory[i] / maxFt).coerceIn(0f, 1f)
+                val y = h - 2f - norm * (h - 6f)
+                if (i == 0) ftPath.moveTo(x, y) else ftPath.lineTo(x, y)
+            }
+            drawPath(
+                path = ftPath,
+                color = MetalCyan,
+                style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}

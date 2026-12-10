@@ -40,6 +40,13 @@ public final class BridgeBinderService extends Binder {
     private final Runnable shutdownTrigger;
     private final PeerControlTransactions peers;
     private final WindowProfileTransactions profiles;
+    private final io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector telemetryCollector =
+            new io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector();
+    private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "OpalBinderHotspot");
+        t.setDaemon(true);
+        return t;
+    });
     private volatile AndroidDisplayDriver displayDriver;
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
@@ -1248,6 +1255,10 @@ public final class BridgeBinderService extends Binder {
                     SystemClock.sleep(150L);
                     System.exit(0);
                 }, "OpalUninstallExit").start();
+                return true;
+            }
+            case BridgeProtocol.TX_GET_DEVICE_TELEMETRY: {
+                if (reply != null) reply.writeString(telemetryCollector.collectJson());
                 return true;
             }
             case BridgeProtocol.TX_SHUTDOWN: {
