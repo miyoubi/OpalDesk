@@ -1260,8 +1260,7 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_GET_DEVICE_TELEMETRY: {
-                boolean rootAssist = data != null && data.dataAvail() >= 4 && data.readInt() != 0;
-                if (reply != null) reply.writeString(telemetryCollector.collectJson(rootAssist));
+                if (reply != null) reply.writeString(telemetryCollector.collectJson());
                 return true;
             }
             case BridgeProtocol.TX_GET_WINDOW_FPS: {

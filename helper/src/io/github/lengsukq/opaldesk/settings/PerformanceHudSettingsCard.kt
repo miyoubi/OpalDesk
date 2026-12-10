@@ -49,7 +49,6 @@ internal fun PerformanceHudSettingsGroup(
     val ctx = LocalContext.current
     val hud by remember(ctx) { PerformanceHudPrefs.observe(ctx) }.collectAsState()
     val scene by bridge.sceneFlow.collectAsState()
-    val daemonStatus by bridge.statusFlow.collectAsState()
     var installedApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
     var appQuery by remember { mutableStateOf("") }
 
@@ -283,16 +282,6 @@ internal fun PerformanceHudSettingsGroup(
                     PerformanceHudPrefs.update(ctx) { it.copy(touchPassThrough = pass) }
                 },
             )
-            OpalSwitchRow(
-                title = if (isZh) "Root 读取 GPU 频率" else "Root-Assisted GPU Clock",
-                subtitle = if (isZh) "Root 模式下默认开启；部分 ROM 禁止 shell 读取 GPU 节点时通过 su 读取时钟"
-                else "On by default under root; bounded su read when ROM hides GPU nodes from shell",
-                checked = hud.rootTelemetry ?: daemonStatus.rootEnhanced,
-                onCheckedChange = { enabled ->
-                    PerformanceHudPrefs.update(ctx) { it.copy(rootTelemetry = enabled) }
-                },
-            )
-
             DexSettingsDivider()
             OpalText(
                 text = if (isZh) "监控指标" else "Visible Metrics",

@@ -95,7 +95,7 @@ public final class DeviceTelemetryCollector {
         this.sysRoot = sysRoot;
     }
 
-    public synchronized String collectJson(boolean allowRootRead) {
+    public synchronized String collectJson() {
         Map<Integer, CpuTicks> curCores = new HashMap<>();
         CpuTicks curTotal = readProcStat(new File(procRoot, "stat"), curCores);
 
@@ -117,7 +117,7 @@ public final class DeviceTelemetryCollector {
         }
 
         MemInfoSample mem = readMemInfo(new File(procRoot, "meminfo"));
-        GpuSample gpu = readGpuSample(allowRootRead);
+        GpuSample gpu = readGpuSample();
         ThermalSample thermal = readThermalSample();
 
         StringBuilder sb = new StringBuilder(1024);
@@ -284,10 +284,11 @@ public final class DeviceTelemetryCollector {
         return parseLongSafe(num, -1L);
     }
 
-    private GpuSample readGpuSample(boolean allowRootRead) {
+    private GpuSample readGpuSample() {
         int usage = readGpuUsagePct();
         int freqMhz = readGpuFreqMhz();
-        if (freqMhz <= 0 && allowRootRead) freqMhz = readGpuFreqMhzRoot();
+        // Rootless-first: shell tries the normal nodes, then a root read only if available.
+        if (freqMhz <= 0) freqMhz = readGpuFreqMhzRoot();
         return new GpuSample(usage, freqMhz);
     }
 
