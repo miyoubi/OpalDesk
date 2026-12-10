@@ -187,7 +187,8 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     }
 
     val widthDp = hudWidthDp.dp
-    val labelWidth = (38f * scale).dp
+    val labelWidth = (44f * scale).dp
+    val frameTimes = snap.frameTimeHistory.filter { it > 0f }
     val modeLabel = String.format(
         Locale.US, "%.1fx %s", density.density,
         if (isFullscreen) "Fullscreen" else "Windowed",
@@ -311,36 +312,38 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OpalText(
-                            text = if (snap.fps > 0f) String.format(Locale.US, "%5.1f", snap.fps) else "   —",
+                            text = if (snap.fps > 0f) String.format(Locale.US, "%5.2f", snap.fps) else "—",
                             color = MetalWhite,
                             fontSize = fontSize,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
-                        OpalText(
-                            text = "[",
-                            color = MetalMuted,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        OpalText(
-                            text = String.format(Locale.US, "%.0f", snap.minFps),
-                            color = MetalRed,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        OpalText(
-                            text = String.format(Locale.US, "%.0f", snap.maxFps),
-                            color = MetalGreen,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        OpalText(
-                            text = "]",
-                            color = MetalMuted,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        if (snap.fps > 0f) {
+                            OpalText(
+                                text = "[",
+                                color = MetalMuted,
+                                fontSize = fontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            OpalText(
+                                text = String.format(Locale.US, "%5.2f", snap.minFps),
+                                color = MetalRed,
+                                fontSize = fontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            OpalText(
+                                text = String.format(Locale.US, "%5.2f", snap.maxFps),
+                                color = MetalGreen,
+                                fontSize = fontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            OpalText(
+                                text = "]",
+                                color = MetalMuted,
+                                fontSize = fontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                     }
                 }
                 Row(
@@ -356,13 +359,29 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         )
                         OpalText(
                             text = if (snap.frameTimeMs > 0f) {
-                                String.format(Locale.US, "%.2f ms", snap.frameTimeMs)
-                            } else "— ms",
+                                String.format(Locale.US, "%.2f", snap.frameTimeMs)
+                            } else "—",
                             color = MetalCyan,
                             fontSize = smallFontSize,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                         )
+                        if (frameTimes.isNotEmpty()) {
+                            OpalText(text = "[", color = MetalMuted, fontSize = smallFontSize, fontFamily = FontFamily.Monospace)
+                            OpalText(
+                                text = String.format(Locale.US, "%.2f", frameTimes.minOrNull() ?: 0f),
+                                color = MetalGreen,
+                                fontSize = smallFontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            OpalText(
+                                text = String.format(Locale.US, "%.2f", frameTimes.maxOrNull() ?: 0f),
+                                color = MetalRed,
+                                fontSize = smallFontSize,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            OpalText(text = "]", color = MetalMuted, fontSize = smallFontSize, fontFamily = FontFamily.Monospace)
+                        }
                     }
                     OpalText(
                         text = snap.windowLabel,
@@ -419,7 +438,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
                 MetalMetricRow(
                     label = "GPU:",
-                    value = "$gpuPctStr  $gpuFreqStr",
+                    value = "$gpuPctStr [$gpuFreqStr]",
                     labelColor = MetalGreen,
                     valueColor = MetalGreen,
                     labelWidth = labelWidth,
@@ -433,7 +452,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val freeStr = PerformanceHudParser.formatBytesCompact(snap.ramFreeBytes)
                 MetalMetricRow(
                     label = "Mem:",
-                    value = "$usedStr  Free $freeStr",
+                    value = "$usedStr [$freeStr free]",
                     labelColor = MetalWhite,
                     valueColor = MetalGreen,
                     labelWidth = labelWidth,
@@ -448,7 +467,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val bTemp = PerformanceHudParser.formatTemp(snap.batTempC)
                 MetalMetricRow(
                     label = "Temp:",
-                    value = "CPU $cTemp · GPU $gTemp",
+                    value = "CPU $cTemp [GPU $gTemp]",
                     labelColor = MetalAmber,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
@@ -457,7 +476,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 )
                 MetalMetricRow(
                     label = "",
-                    value = "DDR $dTemp · BAT $bTemp",
+                    value = "DDR $dTemp [BAT $bTemp]",
                     labelColor = MetalAmber,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
@@ -478,7 +497,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val powerColor = if (snap.isCharging) MetalGreen else MetalAmber
                 MetalMetricRow(
                     label = "Pwr:",
-                    value = if (maStr.isEmpty()) "$batStr  $wattStr" else "$batStr  $wattStr  $maStr",
+                    value = if (maStr.isEmpty()) "$batStr [$wattStr]" else "$batStr [$wattStr $maStr]",
                     labelColor = powerColor,
                     valueColor = powerColor,
                     labelWidth = labelWidth,

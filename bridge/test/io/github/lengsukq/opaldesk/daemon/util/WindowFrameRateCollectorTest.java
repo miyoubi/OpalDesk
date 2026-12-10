@@ -15,7 +15,7 @@ public class WindowFrameRateCollectorTest {
             long t = nowNs - i * 16_666_667L;
             raw.append(t - 2_000_000L).append(' ').append(t).append(' ').append(t + 500_000L).append('\n');
         }
-        float fps = WindowFrameRateCollector.parseLatency(raw.toString(), nowNs);
+        float fps = WindowFrameRateCollector.parseLatency(raw.toString());
         assertEquals(60f, fps, 1.5f);
     }
 
@@ -34,6 +34,6 @@ public class WindowFrameRateCollectorTest {
                 + "0 0 0\n"
                 + "100 1000 2000\n"
                 + (nowNs - 10_000_000L) + " " + (nowNs - 10_000_000L) + " 0\n";
-        assertTrue(WindowFrameRateCollector.parseLatency(raw, nowNs) <= 0f);
+        assertTrue(WindowFrameRateCollector.parseLatency(raw) <= 0f);
     }
 }
