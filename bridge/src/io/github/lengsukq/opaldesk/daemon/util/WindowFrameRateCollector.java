@@ -18,7 +18,19 @@ import java.util.Map;
 public final class WindowFrameRateCollector {
     private static final long SAMPLE_WINDOW_NS = 1_200_000_000L;
     private static final int MAX_SAMPLES = 128;
-    private static final long DUMP_TIMEOUT_MS = 1500L;
+    private static final long DUMP_TIMEOUT_MS = 700L;
+    private static final long LAYER_CACHE_MS = 3000L;
+    private static final int MAX_LAYER_PROBES = 3;
+
+    private static final class LayerCache {
+        final List<String> names;
+        final long atMs;
+
+        LayerCache(List<String> names, long atMs) {
+            this.names = names;
+            this.atMs = atMs;
+        }
+    }
 
     private static final class CountSample {
         final long frames;
@@ -31,6 +43,7 @@ public final class WindowFrameRateCollector {
     }
 
     private final Map<String, CountSample> lastGfxCounts = new HashMap<>();
+    private final Map<String, LayerCache> layerCaches = new HashMap<>();
 
     public synchronized String collectJson(int taskId, String pkg) {
         float fps = sampleSurfaceFlinger(taskId, pkg);
@@ -46,25 +59,35 @@ public final class WindowFrameRateCollector {
                 "{\"fps\":%.1f,\"frameMs\":%.2f,\"source\":\"%s\"}", roundedFps, frameMs, source);
     }
 
-    private static float sampleSurfaceFlinger(int taskId, String pkg) {
+    private float sampleSurfaceFlinger(int taskId, String pkg) {
         List<String> candidates = new ArrayList<>();
-        if (taskId > 0) candidates.add("Task=" + taskId + "#0");
-
-        ShellCommand.Result layers = ShellCommand.runWithTimeout(
-                new String[]{"dumpsys", "SurfaceFlinger", "--list"}, DUMP_TIMEOUT_MS);
-        if (layers.isSuccess()) {
-            for (String line : layers.output.split("\\r?\\n")) {
-                String name = line.trim();
-                boolean matches = taskId > 0 && name.startsWith("Task=" + taskId + "#");
-                if (!matches && pkg != null && !pkg.isEmpty() && name.contains(pkg)) matches = true;
-                if (matches) candidates.add(name);
+        String key = taskId + ":" + (pkg == null ? "" : pkg);
+        long nowMs = System.currentTimeMillis();
+        LayerCache cached = layerCaches.get(key);
+        if (cached == null || nowMs - cached.atMs > LAYER_CACHE_MS) {
+            List<String> discovered = new ArrayList<>();
+            if (taskId > 0) discovered.add("Task=" + taskId + "#0");
+            ShellCommand.Result layers = ShellCommand.runWithTimeout(
+                    new String[]{"dumpsys", "SurfaceFlinger", "--list"}, DUMP_TIMEOUT_MS);
+            if (layers.isSuccess()) {
+                for (String line : layers.output.split("\\r?\\n")) {
+                    String name = line.trim();
+                    boolean matches = taskId > 0 && name.startsWith("Task=" + taskId + "#");
+                    if (!matches && pkg != null && !pkg.isEmpty() && name.contains(pkg)) matches = true;
+                    if (matches) discovered.add(name);
+                }
             }
+            cached = new LayerCache(discovered, nowMs);
+            layerCaches.put(key, cached);
         }
+        candidates.addAll(cached.names);
 
         // Games render into SurfaceView/BLAST layers; other matching layers can hold stale rows.
         Collections.sort(candidates, (a, b) -> Integer.compare(layerPriority(b), layerPriority(a)));
         float best = -1f;
+        int probes = 0;
         for (String name : candidates) {
+            if (probes++ >= MAX_LAYER_PROBES) break;
             float fps = sampleLayer(name);
             if (fps > best) best = fps;
         }
