@@ -21,6 +21,17 @@ public final class WindowFrameRateCollector {
     private static final long DUMP_TIMEOUT_MS = 700L;
     private static final long LAYER_CACHE_MS = 3000L;
     private static final int MAX_LAYER_PROBES = 3;
+    private static final long FPS_HOLD_MS = 1200L;
+
+    private static final class FpsHold {
+        final float fps;
+        final long atNs;
+
+        FpsHold(float fps, long atNs) {
+            this.fps = fps;
+            this.atNs = atNs;
+        }
+    }
 
     private static final class LayerCache {
         final List<String> names;
@@ -44,15 +55,28 @@ public final class WindowFrameRateCollector {
 
     private final Map<String, CountSample> lastGfxCounts = new HashMap<>();
     private final Map<String, LayerCache> layerCaches = new HashMap<>();
+    private final Map<String, String> lastGoodLayers = new HashMap<>();
+    private final Map<String, FpsHold> lastGoodFps = new HashMap<>();
 
     public synchronized String collectJson(int taskId, String pkg) {
+        String key = taskId + ":" + (pkg == null ? "" : pkg);
         float fps = sampleSurfaceFlinger(taskId, pkg);
         String source = "surfaceflinger";
         if (fps <= 0f) {
             fps = sampleGfxinfo(pkg);
             source = "gfxinfo";
         }
-        if (fps <= 0f) source = "none";
+        long nowNs = System.nanoTime();
+        FpsHold hold = lastGoodFps.get(key);
+        if (fps > 0f) {
+            lastGoodFps.put(key, new FpsHold(fps, nowNs));
+        } else if (hold != null && nowNs - hold.atNs <= FPS_HOLD_MS * 1_000_000L) {
+            // Latency dumps intermittently return empty rows; bridge short gaps with the last sample.
+            fps = hold.fps;
+            source = "held";
+        } else {
+            source = "none";
+        }
         double roundedFps = Math.round(fps * 10.0) / 10.0;
         double frameMs = fps > 0f ? Math.round((1000.0 / fps) * 100.0) / 100.0 : -1.0;
         return String.format(Locale.US,
@@ -84,13 +108,20 @@ public final class WindowFrameRateCollector {
 
         // Games render into SurfaceView/BLAST layers; other matching layers can hold stale rows.
         Collections.sort(candidates, (a, b) -> Integer.compare(layerPriority(b), layerPriority(a)));
+        String knownGood = lastGoodLayers.get(key);
+        if (knownGood != null && candidates.remove(knownGood)) candidates.add(0, knownGood);
         float best = -1f;
+        String bestLayer = null;
         int probes = 0;
         for (String name : candidates) {
             if (probes++ >= MAX_LAYER_PROBES) break;
             float fps = sampleLayer(name);
-            if (fps > best) best = fps;
+            if (fps > best) {
+                best = fps;
+                bestLayer = name;
+            }
         }
+        if (bestLayer != null) lastGoodLayers.put(key, bestLayer);
         return best;
     }
 

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.prefs.HudCorner
+import io.github.lengsukq.opaldesk.prefs.HudTitlePrimary
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudConfig
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
 import io.github.lengsukq.opaldesk.ui.OpalText
@@ -230,7 +231,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .align(alignment)
             .padding(edgeInsetDp.dp)
@@ -240,15 +241,19 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     (effectiveDragY * density.density).roundToInt(),
                 )
             }
-            .width(widthDp)
-            .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
-            .clip(shape)
-            .background(MetalBgBase.copy(alpha = config.opacity))
-            .border(1.dp, MetalBorder, shape)
-            .then(dragModifier)
-            .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
+            .then(dragModifier),
+        verticalArrangement = Arrangement.spacedBy((6f * scale).dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
+        Box(
+            modifier = Modifier
+                .width(widthDp)
+                .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
+                .clip(shape)
+                .background(MetalBgBase.copy(alpha = config.opacity))
+                .border(1.dp, MetalBorder, shape)
+                .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
             if (config.showDeviceSpecs) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -259,22 +264,52 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OpalText(
-                            text = snap.deviceTitle.ifBlank { "Android" },
-                            color = MetalWhite,
-                            fontSize = fontSize,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                        )
-                        OpalText(
-                            text = windowLabel,
-                            color = MetalSky,
-                            fontSize = smallFontSize,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f),
-                        )
+                        val chipsetText = snap.deviceTitle.ifBlank { "Android" }
+                        val showChipsetTitle = config.showChipsetTitle && chipsetText.isNotBlank()
+                        val showAppTitle = config.showAppTitle && windowLabel.isNotBlank()
+                        val appPrimary = showAppTitle && (!showChipsetTitle || config.titlePrimary == HudTitlePrimary.APP)
+                        val chipsetPrimary = showChipsetTitle && (!showAppTitle || config.titlePrimary == HudTitlePrimary.CHIPSET)
+                        if (chipsetPrimary) {
+                            OpalText(
+                                text = chipsetText,
+                                color = MetalWhite,
+                                fontSize = fontSize,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
+                        if (appPrimary) {
+                            OpalText(
+                                text = windowLabel,
+                                color = MetalWhite,
+                                fontSize = fontSize,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (showChipsetTitle && !chipsetPrimary) {
+                            OpalText(
+                                text = chipsetText,
+                                color = MetalSky,
+                                fontSize = smallFontSize,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (showAppTitle && !appPrimary) {
+                            OpalText(
+                                text = windowLabel,
+                                color = MetalSky,
+                                fontSize = smallFontSize,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     OpalText(
@@ -345,12 +380,13 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
 
             if (config.showCpuCores) {
                 val cpuStr = if (snap.cpuPct >= 0) "${snap.cpuPct}%" else "—"
+                val cpuTempText = PerformanceHudParser.formatTempCompact(snap.cpuTempC)
                 val cpuClock = if (snap.cpuFreqMhz > 0) {
                     "[${PerformanceHudParser.formatFreqMhz(snap.cpuFreqMhz)}]"
                 } else ""
                 MetalRangeRow(
                     label = "CPU:",
-                    value = cpuStr,
+                    value = "$cpuStr $cpuTempText",
                     range = cpuClock,
                     labelColor = MetalCyan,
                     valueColor = MetalCyan,
@@ -418,7 +454,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
                 MetalRangeRow(
                     label = "GPU:",
-                    value = if (snap.gpuPct >= 0) gpuPctStr else "—",
+                    value = "$gpuPctStr ${PerformanceHudParser.formatTempCompact(snap.gpuTempC)}",
                     range = "[$gpuFreqStr]",
                     labelColor = MetalGreen,
                     valueColor = MetalGreen,
@@ -444,30 +480,22 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             }
 
             if (config.showTemperatures) {
-                val cTemp = PerformanceHudParser.formatTemp(snap.cpuTempC)
-                val gTemp = PerformanceHudParser.formatTemp(snap.gpuTempC)
-                val dTemp = PerformanceHudParser.formatTemp(snap.ddrTempC)
-                val bTemp = PerformanceHudParser.formatTemp(snap.batTempC)
-                MetalRangeRow(
-                    label = "Temp:",
-                    value = "CPU $cTemp",
-                    range = "GPU $gTemp",
-                    labelColor = MetalAmber,
-                    valueColor = MetalWhite,
-                    labelWidth = labelWidth,
-                    fontSize = fontSize,
-                    valueFontSize = smallFontSize,
-                )
-                MetalRangeRow(
-                    label = "",
-                    value = "DDR $dTemp",
-                    range = "BAT $bTemp",
-                    labelColor = MetalAmber,
-                    valueColor = MetalWhite,
-                    labelWidth = labelWidth,
-                    fontSize = fontSize,
-                    valueFontSize = smallFontSize,
-                )
+                if (!config.separateTempCard) {
+                    listOf(
+                        "DDR:" to PerformanceHudParser.formatTempCompact(snap.ddrTempC),
+                        "BAT:" to PerformanceHudParser.formatTempCompact(snap.batTempC),
+                    ).forEach { (label, value) ->
+                        MetalRangeRow(
+                            label = label,
+                            value = value,
+                            range = "",
+                            labelColor = MetalAmber,
+                            valueColor = MetalWhite,
+                            labelWidth = labelWidth,
+                            fontSize = fontSize,
+                        )
+                    }
+                }
             }
 
             if (config.showBatteryPower) {
@@ -502,6 +530,39 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         .fillMaxWidth()
                         .height((30f * scale).dp),
                 )
+            }
+        }
+        }
+        if (config.separateTempCard && config.showTemperatures) {
+            Box(
+                modifier = Modifier
+                    .width(widthDp)
+                    .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
+                    .clip(shape)
+                    .background(MetalBgBase.copy(alpha = config.opacity))
+                    .border(1.dp, MetalBorder, shape)
+                    .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
+                    MetalRangeRow(
+                        label = "DDR:",
+                        value = PerformanceHudParser.formatTempCompact(snap.ddrTempC),
+                        range = "",
+                        labelColor = MetalAmber,
+                        valueColor = MetalWhite,
+                        labelWidth = labelWidth,
+                        fontSize = fontSize,
+                    )
+                    MetalRangeRow(
+                        label = "BAT:",
+                        value = PerformanceHudParser.formatTempCompact(snap.batTempC),
+                        range = "",
+                        labelColor = MetalAmber,
+                        valueColor = MetalWhite,
+                        labelWidth = labelWidth,
+                        fontSize = fontSize,
+                    )
+                }
             }
         }
     }

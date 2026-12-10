@@ -27,6 +27,7 @@ import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
 import io.github.lengsukq.opaldesk.prefs.HudCorner
 import io.github.lengsukq.opaldesk.prefs.HudScale
+import io.github.lengsukq.opaldesk.prefs.HudTitlePrimary
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
 import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.OpalGlassSlider
@@ -323,6 +324,38 @@ internal fun PerformanceHudSettingsGroup(
                     else "Group cores by clock cluster; off shows every core",
                     checked = hud.clusterCores,
                     onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(clusterCores = v) } },
+                )
+                OpalSwitchRow(
+                    title = if (isZh) "显示应用标题" else "Show App Title",
+                    subtitle = "",
+                    checked = hud.showAppTitle,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showAppTitle = v) } },
+                )
+                OpalSwitchRow(
+                    title = if (isZh) "显示芯片组标题" else "Show Chipset Title",
+                    subtitle = "",
+                    checked = hud.showChipsetTitle,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showChipsetTitle = v) } },
+                )
+                OpalText(
+                    text = if (isZh) "主标题" else "Primary Title",
+                    fontSize = 12.5.sp,
+                    color = OpalPalette.TextSecondary,
+                )
+                OpalSegmentedRow(
+                    options = if (isZh) listOf("应用名", "芯片组") else listOf("App", "Chipset"),
+                    selectedIndex = hud.titlePrimary.id,
+                    onSelect = { idx ->
+                        PerformanceHudPrefs.update(ctx) {
+                            it.copy(titlePrimary = HudTitlePrimary.fromId(idx))
+                        }
+                    },
+                )
+                OpalSwitchRow(
+                    title = if (isZh) "独立温度卡片" else "Separate Temperature Card",
+                    subtitle = if (isZh) "DDR / 电池温度单独成卡" else "DDR / battery temps in their own card",
+                    checked = hud.separateTempCard,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(separateTempCard = v) } },
                 )
                 OpalSwitchRow(
                     title = if (isZh) "GPU 负载与频率" else "GPU Usage & Clock",
