@@ -19,6 +19,15 @@ enum class HudCorner(val id: Int) {
     }
 }
 
+enum class HudTitlePrimary(val id: Int) {
+    APP(0),
+    CHIPSET(1);
+
+    companion object {
+        fun fromId(id: Int): HudTitlePrimary = entries.firstOrNull { it.id == id } ?: CHIPSET
+    }
+}
+
 enum class HudScale(val id: Int, val factor: Float) {
     COMPACT(0, 0.85f),
     STANDARD(1, 1.0f),
@@ -40,12 +49,16 @@ data class PerformanceHudConfig(
     val touchPassThrough: Boolean = false,
     val rootTelemetry: Boolean? = null, // null = follow daemon root-enhanced state
     val enabledApps: Set<String> = emptySet(),
+    val showAppTitle: Boolean = true,
+    val showChipsetTitle: Boolean = true,
+    val titlePrimary: HudTitlePrimary = HudTitlePrimary.CHIPSET,
     val showDeviceSpecs: Boolean = true,
     val showFpsAndGraph: Boolean = true,
     val showCpuCores: Boolean = true,
     val clusterCores: Boolean = true,
     val showGpu: Boolean = true,
     val showTemperatures: Boolean = true,
+    val separateTempCard: Boolean = false,
     val showMemory: Boolean = true,
     val showBatteryPower: Boolean = true,
 ) {
@@ -60,12 +73,16 @@ data class PerformanceHudConfig(
         put("passThrough", touchPassThrough)
         rootTelemetry?.let { put("rootTelemetry", it) }
         put("apps", JSONArray().apply { enabledApps.sorted().forEach { put(it) } })
+        put("showAppTitle", showAppTitle)
+        put("showChipset", showChipsetTitle)
+        put("titlePrimary", titlePrimary.id)
         put("showSpecs", showDeviceSpecs)
         put("showFps", showFpsAndGraph)
         put("showCpu", showCpuCores)
         put("clusterCores", clusterCores)
         put("showGpu", showGpu)
         put("showTemp", showTemperatures)
+        put("separateTemp", separateTempCard)
         put("showMem", showMemory)
         put("showBat", showBatteryPower)
     }.toString()
@@ -102,12 +119,16 @@ data class PerformanceHudConfig(
                     touchPassThrough = j.optBoolean("passThrough", false),
                     rootTelemetry = if (j.has("rootTelemetry")) j.optBoolean("rootTelemetry", false) else null,
                     enabledApps = monitoredApps,
+                    showAppTitle = j.optBoolean("showAppTitle", true),
+                    showChipsetTitle = j.optBoolean("showChipset", true),
+                    titlePrimary = HudTitlePrimary.fromId(j.optInt("titlePrimary", HudTitlePrimary.CHIPSET.id)),
                     showDeviceSpecs = j.optBoolean("showSpecs", true),
                     showFpsAndGraph = j.optBoolean("showFps", true),
                     showCpuCores = j.optBoolean("showCpu", true),
                     clusterCores = j.optBoolean("clusterCores", true),
                     showGpu = j.optBoolean("showGpu", true),
                     showTemperatures = j.optBoolean("showTemp", true),
+                    separateTempCard = j.optBoolean("separateTemp", false),
                     showMemory = j.optBoolean("showMem", true),
                     showBatteryPower = j.optBoolean("showBat", true),
                 )

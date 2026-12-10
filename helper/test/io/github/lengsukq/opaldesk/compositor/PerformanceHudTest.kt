@@ -69,6 +69,7 @@ class PerformanceHudTest {
         assertEquals(710, parsed.gpuMhz)
         assertEquals(47.3f, parsed.ddrTempC, 0.01f)
         assertEquals("58.4°C", PerformanceHudParser.formatTemp(parsed.cpuTempC))
+        assertEquals("58°C", PerformanceHudParser.formatTempCompact(parsed.cpuTempC))
         assertEquals("1.80GHz", PerformanceHudParser.formatFreqMhz(1800))
     }
 

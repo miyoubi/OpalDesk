@@ -141,6 +141,11 @@ object PerformanceHudParser {
         return String.format(Locale.US, "%.1f°C", tempC)
     }
 
+    fun formatTempCompact(tempC: Float): String {
+        if (!tempC.isFinite() || tempC <= 0f) return "—"
+        return String.format(Locale.US, "%.0f°C", tempC)
+    }
+
     fun formatFreqMhz(mhz: Int): String {
         if (mhz <= 0) return "—"
         return if (mhz >= 1000) {
@@ -156,6 +161,44 @@ object PerformanceHudParser {
         val ma = if (absVal > 20_000) (absVal / 1000f).roundToInt() else absVal
         return if (rawCurrentNow < 0) -ma else ma
     }
+}
+
+private data class PowerSnapshot(
+    val batteryPct: Int,
+    val isCharging: Boolean,
+    val powerWatts: Float,
+    val currentMa: Int,
+    val batTempC: Float,
+)
+
+private fun readPowerSnapshot(ctx: Context): PowerSnapshot {
+    val intent = runCatching {
+        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
+    val pct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else -1
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+    val rawCurrent = runCatching {
+        (ctx.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
+    }.getOrDefault(Int.MIN_VALUE)
+    val watts = if (rawCurrent != Int.MIN_VALUE && voltageMv > 0) {
+        DockTelemetryMath.computePowerWatts(rawCurrent, voltageMv)
+    } else {
+        Float.NaN
+    }
+    val tempRaw = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+    return PowerSnapshot(
+        batteryPct = pct,
+        isCharging = charging,
+        powerWatts = watts,
+        currentMa = PerformanceHudParser.normalizeCurrentMa(rawCurrent),
+        batTempC = if (tempRaw != Int.MIN_VALUE) tempRaw / 10f else Float.NaN,
+    )
 }
 
 @Composable
@@ -221,32 +264,12 @@ internal fun rememberPerformanceHudSnapshot(
                 }
                 val ramUsed = if (ramTotal > 0L && ramFree >= 0L) (ramTotal - ramFree).coerceAtLeast(0L) else -1L
 
-                val batIntent = runCatching {
-                    ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                }.getOrNull()
-                val level = batIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-                val scale = batIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
-                val batPct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else -1
-                val statusBattery = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                val charging = statusBattery == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    statusBattery == BatteryManager.BATTERY_STATUS_FULL
-                val voltageMv = batIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-                val rawCurrent = runCatching {
-                    (ctx.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
-                        ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
-                }.getOrDefault(Int.MIN_VALUE)
-                val powerWatts = if (rawCurrent != Int.MIN_VALUE && voltageMv > 0) {
-                    DockTelemetryMath.computePowerWatts(rawCurrent, voltageMv)
-                } else {
-                    Float.NaN
-                }
-                val currentMa = PerformanceHudParser.normalizeCurrentMa(rawCurrent)
-                val batTempIntent = batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
-                val batTempC = when {
-                    daemon.batTempC.isFinite() -> daemon.batTempC
-                    batTempIntent != Int.MIN_VALUE -> batTempIntent / 10f
-                    else -> Float.NaN
-                }
+                val power = readPowerSnapshot(ctx)
+                val batPct = power.batteryPct
+                val charging = power.isCharging
+                val powerWatts = power.powerWatts
+                val currentMa = power.currentMa
+                val batTempC = if (daemon.batTempC.isFinite()) daemon.batTempC else power.batTempC
 
                 // Producer-side FPS from the daemon, not the host TextureView draw loop.
                 val fpsPayload = if (status.connected && taskId > 0) {
@@ -299,6 +322,23 @@ internal fun rememberPerformanceHudSnapshot(
             }
             snapshot = next
             delay(intervalMs)
+        }
+    }
+
+    // Power draw changes faster than the rest of the telemetry; refresh it at half the interval.
+    LaunchedEffect(config.enabled, config.refreshIntervalMs) {
+        if (!config.enabled) return@LaunchedEffect
+        val interval = (config.refreshIntervalMs.coerceAtLeast(250) / 2).coerceAtLeast(100).toLong()
+        while (true) {
+            val power = withContext(Dispatchers.IO) { readPowerSnapshot(ctx) }
+            snapshot = snapshot.copy(
+                batteryPct = power.batteryPct,
+                isCharging = power.isCharging,
+                powerWatts = power.powerWatts,
+                currentMa = power.currentMa,
+                batTempC = if (snapshot.batTempC.isFinite()) snapshot.batTempC else power.batTempC,
+            )
+            delay(interval)
         }
     }
 
