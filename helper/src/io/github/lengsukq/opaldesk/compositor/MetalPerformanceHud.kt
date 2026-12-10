@@ -317,10 +317,8 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             if (config.showFpsAndGraph) {
                 MetalRangeRow(
                     label = "FPS:",
-                    value = if (snap.fps > 0f) String.format(Locale.US, "%5.2f", snap.fps) else "—",
-                    range = if (snap.fps > 0f) {
-                        String.format(Locale.US, "[%5.2f %5.2f]", snap.minFps, snap.maxFps)
-                    } else "",
+                    value = String.format(Locale.US, "%5.2f", snap.fps.coerceAtLeast(0f)),
+                    range = String.format(Locale.US, "[%5.2f %5.2f]", snap.minFps, snap.maxFps),
                     labelColor = MetalWhite,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
@@ -347,13 +345,13 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
 
             if (config.showCpuCores) {
                 val cpuStr = if (snap.cpuPct >= 0) "${snap.cpuPct}%" else "—"
-                val cpuRange = if (snap.cpuMinPct >= 0) {
-                    String.format(Locale.US, "[%d%% %d%%]", snap.cpuMinPct, snap.cpuMaxPct)
+                val cpuClock = if (snap.cpuFreqMhz > 0) {
+                    "[${PerformanceHudParser.formatFreqMhz(snap.cpuFreqMhz)}]"
                 } else ""
                 MetalRangeRow(
                     label = "CPU:",
                     value = cpuStr,
-                    range = cpuRange,
+                    range = cpuClock,
                     labelColor = MetalCyan,
                     valueColor = MetalCyan,
                     labelWidth = labelWidth,
@@ -453,7 +451,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 MetalRangeRow(
                     label = "Temp:",
                     value = "CPU $cTemp",
-                    range = "[GPU $gTemp]",
+                    range = "GPU $gTemp",
                     labelColor = MetalAmber,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
@@ -463,7 +461,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 MetalRangeRow(
                     label = "",
                     value = "DDR $dTemp",
-                    range = "[BAT $bTemp]",
+                    range = "BAT $bTemp",
                     labelColor = MetalAmber,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
