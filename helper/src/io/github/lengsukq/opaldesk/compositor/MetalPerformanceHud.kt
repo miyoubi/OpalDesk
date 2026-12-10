@@ -37,7 +37,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.prefs.HudCorner
@@ -73,6 +76,38 @@ internal fun clampHudDrag(offsetDp: Float, freeSpaceDp: Float, positiveAllowed: 
     } else {
         offsetDp.coerceIn(-freeSpaceDp, 0f)
     }
+
+@Composable
+private fun MetalMetricRow(
+    label: String,
+    value: String,
+    labelColor: Color,
+    valueColor: Color,
+    labelWidth: Dp,
+    fontSize: TextUnit,
+    valueFontSize: TextUnit = fontSize,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OpalText(
+            text = label,
+            color = labelColor,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            modifier = Modifier.width(labelWidth),
+        )
+        OpalText(
+            text = value,
+            color = valueColor,
+            fontSize = valueFontSize,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
 
 @Composable
 internal fun BoxScope.MetalPerformanceHudOverlay(
@@ -153,6 +188,11 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     }
 
     val widthDp = hudWidthDp.dp
+    val labelWidth = (50f * scale).dp
+    val modeLabel = String.format(
+        Locale.US, "%.1fx %s", density.density,
+        if (isFullscreen) "Fullscreen" else "Windowed",
+    )
     val fontSize = (10.5f * scale).sp
     val smallFontSize = (9.2f * scale).sp
     val shape = RoundedCornerShape(7.dp)
@@ -231,13 +271,13 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OpalText(
-                            text = snap.modeLabel.substringBefore(' '),
+                            text = modeLabel.substringBefore(' '),
                             color = MetalWhite,
                             fontSize = fontSize,
                             fontFamily = FontFamily.Monospace,
                         )
                         OpalText(
-                            text = snap.modeLabel.substringAfter(' ', "Composited"),
+                            text = modeLabel.substringAfter(' ', "Windowed"),
                             color = MetalRed,
                             fontSize = fontSize,
                             fontWeight = FontWeight.Medium,
@@ -256,18 +296,21 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             if (config.showFpsAndGraph) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OpalText(
-                        text = if (snap.windowLabel.isBlank()) "FPS:" else "FPS (${snap.windowLabel}):",
+                        text = "FPS:",
                         color = MetalWhite,
                         fontSize = fontSize,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.width(labelWidth),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         OpalText(
                             text = if (snap.fps > 0f) String.format(Locale.US, "%5.1f", snap.fps) else "   —",
                             color = MetalWhite,
@@ -301,53 +344,30 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OpalText(
-                        text = "Pre:",
-                        color = MetalCyan,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OpalText(
-                        text = if (snap.frameTimeMs > 0f) {
-                            String.format(Locale.US, "%.2f ms [%s]", snap.frameTimeMs, snap.windowLabel)
-                        } else "— ms [${snap.windowLabel}]",
-                        color = MetalCyan,
-                        fontSize = smallFontSize,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                MetalMetricRow(
+                    label = "Pre:",
+                    value = if (snap.frameTimeMs > 0f) {
+                        String.format(Locale.US, "%.2f ms [%s]", snap.frameTimeMs, snap.windowLabel)
+                    } else "— ms [${snap.windowLabel}]",
+                    labelColor = MetalCyan,
+                    valueColor = MetalCyan,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                    valueFontSize = smallFontSize,
+                )
             }
 
             if (config.showCpuCores) {
                 val cpuStr = if (snap.cpuPct >= 0) "${snap.cpuPct}%" else "—"
                 val cpuTempStr = if (snap.cpuTempC.isFinite()) PerformanceHudParser.formatTemp(snap.cpuTempC) else ""
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "CPU:  $cpuStr",
-                        color = MetalCyan,
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    if (cpuTempStr.isNotEmpty()) {
-                        OpalText(
-                            text = "[$cpuTempStr]",
-                            color = if (snap.cpuTempC >= 75f) MetalRed else MetalAmber,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                }
+                MetalMetricRow(
+                    label = "CPU:",
+                    value = if (cpuTempStr.isEmpty()) cpuStr else "$cpuStr [$cpuTempStr]",
+                    labelColor = MetalCyan,
+                    valueColor = if (snap.cpuTempC >= 75f) MetalRed else MetalCyan,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                )
                 if (snap.cores.isNotEmpty()) {
                     val rows = snap.cores.chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -378,71 +398,44 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             if (config.showGpu) {
                 val gpuPctStr = if (snap.gpuPct >= 0) "${snap.gpuPct}%" else "—"
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "GPU:  $gpuPctStr",
-                        color = MetalGreen,
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OpalText(
-                        text = "[$gpuFreqStr]",
-                        color = MetalGreen,
-                        fontSize = smallFontSize,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                    )
-                }
+                MetalMetricRow(
+                    label = "GPU:",
+                    value = "$gpuPctStr  $gpuFreqStr",
+                    labelColor = MetalGreen,
+                    valueColor = MetalGreen,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                    valueFontSize = smallFontSize,
+                )
             }
 
             if (config.showMemory) {
                 val usedStr = PerformanceHudParser.formatBytesCompact(snap.ramUsedBytes)
                 val freeStr = PerformanceHudParser.formatBytesCompact(snap.ramFreeBytes)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "Mem:  $usedStr",
-                        color = MetalWhite,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OpalText(
-                        text = "[Free $freeStr]",
-                        color = MetalGreen,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
+                MetalMetricRow(
+                    label = "Mem:",
+                    value = "$usedStr  Free $freeStr",
+                    labelColor = MetalWhite,
+                    valueColor = MetalGreen,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                )
             }
 
             if (config.showTemperatures) {
                 val cTemp = PerformanceHudParser.formatTemp(snap.cpuTempC)
                 val gTemp = PerformanceHudParser.formatTemp(snap.gpuTempC)
+                val dTemp = PerformanceHudParser.formatTemp(snap.ddrTempC)
                 val bTemp = PerformanceHudParser.formatTemp(snap.batTempC)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "Temp:",
-                        color = MetalAmber,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OpalText(
-                        text = "CPU $cTemp · GPU $gTemp · BAT $bTemp",
-                        color = MetalWhite,
-                        fontSize = smallFontSize,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                    )
-                }
+                MetalMetricRow(
+                    label = "Temp:",
+                    value = "CPU $cTemp · GPU $gTemp · DDR $dTemp · BAT $bTemp",
+                    labelColor = MetalAmber,
+                    valueColor = MetalWhite,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                    valueFontSize = smallFontSize,
+                )
             }
 
             if (config.showBatteryPower) {
@@ -455,25 +448,15 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 }
                 val maStr = if (snap.currentMa != 0) "${snap.currentMa}mA" else ""
                 val powerColor = if (snap.isCharging) MetalGreen else MetalAmber
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "Pwr:  $batStr  $wattStr",
-                        color = powerColor,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    if (maStr.isNotEmpty()) {
-                        OpalText(
-                            text = "[$maStr]",
-                            color = MetalMuted,
-                            fontSize = smallFontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                }
+                MetalMetricRow(
+                    label = "Pwr:",
+                    value = if (maStr.isEmpty()) "$batStr  $wattStr" else "$batStr  $wattStr  $maStr",
+                    labelColor = powerColor,
+                    valueColor = powerColor,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                    valueFontSize = smallFontSize,
+                )
             }
 
             if (config.showFpsAndGraph) {

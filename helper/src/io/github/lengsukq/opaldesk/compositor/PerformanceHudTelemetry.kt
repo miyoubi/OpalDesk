@@ -44,6 +44,7 @@ data class DaemonTelemetryPayload(
     val cpuTempC: Float = Float.NaN,
     val gpuTempC: Float = Float.NaN,
     val batTempC: Float = Float.NaN,
+    val ddrTempC: Float = Float.NaN,
 )
 
 data class WindowFpsPayload(
@@ -54,7 +55,6 @@ data class WindowFpsPayload(
 data class PerformanceHudSnapshot(
     val deviceTitle: String = "",
     val resolutionLabel: String = "",
-    val modeLabel: String = "",
     val refreshHz: Int = 60,
     val windowLabel: String = "",
     val fps: Float = 0f,
@@ -73,6 +73,7 @@ data class PerformanceHudSnapshot(
     val cpuTempC: Float = Float.NaN,
     val gpuTempC: Float = Float.NaN,
     val batTempC: Float = Float.NaN,
+    val ddrTempC: Float = Float.NaN,
     val batteryPct: Int = -1,
     val isCharging: Boolean = false,
     val powerWatts: Float = Float.NaN,
@@ -109,6 +110,7 @@ object PerformanceHudParser {
                 cpuTempC = j.optDouble("cpuTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 gpuTempC = j.optDouble("gpuTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 batTempC = j.optDouble("batTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
+                ddrTempC = j.optDouble("ddrTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
             )
         }.getOrDefault(DaemonTelemetryPayload())
     }
@@ -266,17 +268,11 @@ internal fun rememberPerformanceHudSnapshot(
 
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.orEmpty().trim() else ""
                 val deviceTitle = if (soc.isNotBlank() && soc != Build.UNKNOWN) soc else Build.MODEL.orEmpty().ifBlank { "Android" }
-                val density = ctx.resources.displayMetrics.density
-                val modeLabel = String.format(
-                    Locale.US, "%.1fx %s", density,
-                    if (isFullscreen) "Fullscreen" else "Windowed",
-                )
                 val positiveFps = fpsHist.filter { it > 0f }
 
                 PerformanceHudSnapshot(
                     deviceTitle = deviceTitle,
                     resolutionLabel = "${windowWidth}x${windowHeight}",
-                    modeLabel = modeLabel,
                     refreshHz = if (status.targetFps > 0) status.targetFps else 60,
                     windowLabel = windowLabel,
                     fps = fps,
@@ -295,6 +291,7 @@ internal fun rememberPerformanceHudSnapshot(
                     cpuTempC = daemon.cpuTempC,
                     gpuTempC = daemon.gpuTempC,
                     batTempC = batTempC,
+                    ddrTempC = daemon.ddrTempC,
                     batteryPct = batPct,
                     isCharging = charging,
                     powerWatts = powerWatts,
