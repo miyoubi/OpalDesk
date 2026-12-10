@@ -63,6 +63,8 @@ data class PerformanceHudSnapshot(
     val fpsHistory: List<Float> = emptyList(),
     val frameTimeHistory: List<Float> = emptyList(),
     val cpuPct: Int = -1,
+    val cpuMinPct: Int = -1,
+    val cpuMaxPct: Int = -1,
     val cores: List<CpuCoreTelemetry> = emptyList(),
     val gpuPct: Int = -1,
     val gpuFreqMhz: Int = -1,
@@ -179,6 +181,7 @@ internal fun rememberPerformanceHudSnapshot(
         val maxHistory = 36
         val fpsHist = ArrayDeque<Float>(maxHistory)
         val ftHist = ArrayDeque<Float>(maxHistory)
+        val cpuHist = ArrayDeque<Float>(maxHistory)
         var prevLocalCpuIdle = -1L
         var prevLocalCpuTotal = -1L
 
@@ -262,10 +265,15 @@ internal fun rememberPerformanceHudSnapshot(
                 fpsHist.addLast(fps)
                 if (ftHist.size >= maxHistory) ftHist.removeFirst()
                 ftHist.addLast(frameMs)
+                if (cpuPct >= 0) {
+                    if (cpuHist.size >= maxHistory) cpuHist.removeFirst()
+                    cpuHist.addLast(cpuPct.toFloat())
+                }
 
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.orEmpty().trim() else ""
                 val deviceTitle = if (soc.isNotBlank() && soc != Build.UNKNOWN) soc else Build.MODEL.orEmpty().ifBlank { "Android" }
                 val positiveFps = fpsHist.filter { it > 0f }
+                val cpuRange = if (cpuHist.isEmpty()) 0f..0f else cpuHist.min()..cpuHist.max()
 
                 PerformanceHudSnapshot(
                     deviceTitle = deviceTitle,
@@ -278,6 +286,8 @@ internal fun rememberPerformanceHudSnapshot(
                     fpsHistory = fpsHist.toList(),
                     frameTimeHistory = ftHist.toList(),
                     cpuPct = cpuPct,
+                    cpuMinPct = cpuRange.start.roundToInt(),
+                    cpuMaxPct = cpuRange.endInclusive.roundToInt(),
                     cores = daemon.cores,
                     gpuPct = daemon.gpuPct,
                     gpuFreqMhz = daemon.gpuMhz,

@@ -347,37 +347,68 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
 
             if (config.showCpuCores) {
                 val cpuStr = if (snap.cpuPct >= 0) "${snap.cpuPct}%" else "—"
-                val cpuTempStr = if (snap.cpuTempC.isFinite()) PerformanceHudParser.formatTemp(snap.cpuTempC) else ""
+                val cpuRange = if (snap.cpuMinPct >= 0) {
+                    String.format(Locale.US, "[%d%% %d%%]", snap.cpuMinPct, snap.cpuMaxPct)
+                } else ""
                 MetalRangeRow(
                     label = "CPU:",
                     value = cpuStr,
-                    range = if (cpuTempStr.isEmpty()) "" else "[$cpuTempStr]",
+                    range = cpuRange,
                     labelColor = MetalCyan,
-                    valueColor = if (snap.cpuTempC >= 75f) MetalRed else MetalCyan,
+                    valueColor = MetalCyan,
                     labelWidth = labelWidth,
                     fontSize = fontSize,
                 )
                 if (snap.cores.isNotEmpty()) {
-                    val rows = snap.cores.chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        rows.forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                pair.forEach { core ->
-                                    val uStr = if (!core.online) "off" else if (core.usagePct >= 0) "${core.usagePct}%" else "—"
-                                    val fStr = if (!core.online) "" else PerformanceHudParser.formatFreqMhz(core.curFreqMhz)
-                                    OpalText(
-                                        text = "C${core.index} $uStr $fStr",
-                                        color = if (!core.online) MetalMuted else MetalSky,
-                                        fontSize = smallFontSize,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                        if (config.clusterCores) {
+                            val clusters = snap.cores.groupBy { it.maxFreqMhz }.values
+                                .sortedByDescending { it.first().maxFreqMhz }
+                            clusters.forEach { group ->
+                                val active = group.filter { it.online && it.usagePct >= 0 }
+                                val avgUsage = if (active.isEmpty()) -1 else {
+                                    (active.sumOf { it.usagePct.toDouble() } / active.size).roundToInt()
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                val avgFreq = if (active.isEmpty()) -1 else {
+                                    (active.sumOf { it.curFreqMhz.toDouble() } / active.size).roundToInt()
+                                }
+                                val name = if (group.size == 1) {
+                                    "C${group.first().index}"
+                                } else {
+                                    "C${group.first().index}-C${group.last().index}"
+                                }
+                                MetalRangeRow(
+                                    label = name,
+                                    value = if (avgUsage >= 0) "$avgUsage%" else "—",
+                                    range = if (avgFreq > 0) {
+                                        "[${PerformanceHudParser.formatFreqMhz(avgFreq)}]"
+                                    } else "",
+                                    labelColor = MetalSky,
+                                    valueColor = MetalSky,
+                                    labelWidth = labelWidth,
+                                    fontSize = smallFontSize,
+                                )
+                            }
+                        } else {
+                            snap.cores.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { core ->
+                                        val uStr = if (!core.online) "off" else if (core.usagePct >= 0) "${core.usagePct}%" else "—"
+                                        val fStr = if (!core.online) "" else PerformanceHudParser.formatFreqMhz(core.curFreqMhz)
+                                        OpalText(
+                                            text = "C${core.index} $uStr $fStr",
+                                            color = if (!core.online) MetalMuted else MetalSky,
+                                            fontSize = smallFontSize,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }

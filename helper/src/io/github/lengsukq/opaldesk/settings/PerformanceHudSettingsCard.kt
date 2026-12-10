@@ -318,6 +318,13 @@ internal fun PerformanceHudSettingsGroup(
                     onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showCpuCores = v) } },
                 )
                 OpalSwitchRow(
+                    title = if (isZh) "核心按集群显示" else "Cluster CPU Cores",
+                    subtitle = if (isZh) "按频率集群合并核心，关闭则逐核显示"
+                    else "Group cores by clock cluster; off shows every core",
+                    checked = hud.clusterCores,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(clusterCores = v) } },
+                )
+                OpalSwitchRow(
                     title = if (isZh) "GPU 负载与频率" else "GPU Usage & Clock",
                     subtitle = "",
                     checked = hud.showGpu,
