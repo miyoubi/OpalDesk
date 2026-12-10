@@ -170,7 +170,10 @@ internal fun rememberPerformanceHudSnapshot(
     val status by BridgeClient.statusFlow.collectAsState()
     var snapshot by remember(windowId) { mutableStateOf(PerformanceHudSnapshot()) }
 
-    LaunchedEffect(windowId, taskId, pkg, config.enabled, config.refreshIntervalMs, status.connected) {
+    LaunchedEffect(
+        windowId, taskId, pkg, config.enabled, config.refreshIntervalMs,
+        config.rootTelemetry, status.connected,
+    ) {
         if (!config.enabled) return@LaunchedEffect
         val maxHistory = 36
         val fpsHist = ArrayDeque<Float>(maxHistory)
@@ -181,7 +184,9 @@ internal fun rememberPerformanceHudSnapshot(
         while (true) {
             val intervalMs = config.refreshIntervalMs.toLong().coerceIn(400L, 3000L)
             val next = withContext(Dispatchers.IO) {
-                val daemonRaw = if (status.connected) BridgeClient.fetchDeviceTelemetryJson() else ""
+                val daemonRaw = if (status.connected) {
+                    BridgeClient.fetchDeviceTelemetryJson(allowRootRead = config.rootTelemetry)
+                } else ""
                 val daemon = PerformanceHudParser.parseDaemonJson(daemonRaw)
 
                 var cpuPct = daemon.cpuPct

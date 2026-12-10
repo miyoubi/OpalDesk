@@ -90,7 +90,7 @@ public final class DeviceTelemetryCollector {
         this.sysRoot = sysRoot;
     }
 
-    public synchronized String collectJson() {
+    public synchronized String collectJson(boolean allowRootRead) {
         Map<Integer, CpuTicks> curCores = new HashMap<>();
         CpuTicks curTotal = readProcStat(new File(procRoot, "stat"), curCores);
 
@@ -112,7 +112,7 @@ public final class DeviceTelemetryCollector {
         }
 
         MemInfoSample mem = readMemInfo(new File(procRoot, "meminfo"));
-        GpuSample gpu = readGpuSample();
+        GpuSample gpu = readGpuSample(allowRootRead);
         ThermalSample thermal = readThermalSample();
 
         StringBuilder sb = new StringBuilder(1024);
@@ -277,9 +277,10 @@ public final class DeviceTelemetryCollector {
         return parseLongSafe(num, -1L);
     }
 
-    private GpuSample readGpuSample() {
+    private GpuSample readGpuSample(boolean allowRootRead) {
         int usage = readGpuUsagePct();
         int freqMhz = readGpuFreqMhz();
+        if (freqMhz <= 0 && allowRootRead) freqMhz = readGpuFreqMhzRoot();
         return new GpuSample(usage, freqMhz);
     }
 
@@ -342,6 +343,20 @@ public final class DeviceTelemetryCollector {
             }
         }
         return -1;
+    }
+
+    /** Optional root assist for ROMs that hide the live GPU clock from the shell user. */
+    private static int readGpuFreqMhzRoot() {
+        String script = "for f in /sys/class/kgsl/kgsl-3d0/clock_mhz "
+                + "/sys/devices/platform/soc/*kgsl*/kgsl/kgsl-3d0/clock_mhz "
+                + "/sys/class/devfreq/*kgsl*/cur_freq /sys/class/devfreq/*gpu*/cur_freq; do "
+                + "[ -f \"$f\" ] && cat \"$f\" 2>/dev/null && break; done";
+        ShellCommand.Result result = ShellCommand.runWithTimeout(
+                new String[]{"su", "-c", script}, 1500L);
+        if (!result.isSuccess()) return -1;
+        String[] lines = result.output.trim().split("\\r?\\n");
+        if (lines.length == 0) return -1;
+        return normalizeFreqToMhz(parseLongSafe(lines[0].trim(), -1L));
     }
 
     private ThermalSample readThermalSample() {

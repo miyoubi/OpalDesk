@@ -38,6 +38,7 @@ data class PerformanceHudConfig(
     val scale: HudScale = HudScale.STANDARD,
     val refreshIntervalMs: Int = 1000,
     val touchPassThrough: Boolean = false,
+    val rootTelemetry: Boolean = false,
     val enabledApps: Set<String> = emptySet(),
     val showDeviceSpecs: Boolean = true,
     val showFpsAndGraph: Boolean = true,
@@ -56,6 +57,7 @@ data class PerformanceHudConfig(
         put("scale", scale.id)
         put("refreshMs", refreshIntervalMs)
         put("passThrough", touchPassThrough)
+        put("rootTelemetry", rootTelemetry)
         put("apps", JSONArray().apply { enabledApps.sorted().forEach { put(it) } })
         put("showSpecs", showDeviceSpecs)
         put("showFps", showFpsAndGraph)
@@ -93,6 +95,7 @@ data class PerformanceHudConfig(
                         }
                     },
                     touchPassThrough = j.optBoolean("passThrough", false),
+                    rootTelemetry = j.optBoolean("rootTelemetry", false),
                     enabledApps = monitoredApps,
                     showDeviceSpecs = j.optBoolean("showSpecs", true),
                     showFpsAndGraph = j.optBoolean("showFps", true),
