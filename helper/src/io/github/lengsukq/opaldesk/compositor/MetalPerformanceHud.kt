@@ -349,13 +349,15 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        OpalText(
-                            text = "Pre:",
-                            color = MetalCyan,
-                            fontSize = fontSize,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                    OpalText(
+                        text = "Pre:",
+                        color = MetalCyan,
+                        fontSize = fontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        modifier = Modifier.width(labelWidth),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OpalText(
                             text = if (snap.frameTimeMs > 0f) {
                                 String.format(Locale.US, "%.2f", snap.frameTimeMs)
@@ -411,7 +413,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         rows.forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 pair.forEach { core ->
                                     val uStr = if (!core.online) "off" else if (core.usagePct >= 0) "${core.usagePct}%" else "—"
@@ -437,7 +439,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
                 MetalMetricRow(
                     label = "GPU:",
-                    value = if (snap.gpuPct >= 0) "$gpuPctStr [$gpuFreqStr]" else gpuFreqStr,
+                    value = if (snap.gpuPct >= 0) "$gpuPctStr  [$gpuFreqStr]" else gpuFreqStr,
                     labelColor = MetalGreen,
                     valueColor = MetalGreen,
                     labelWidth = labelWidth,
