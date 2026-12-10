@@ -33,6 +33,10 @@ object BridgeProtocol {
     const val PROVIDER_METHOD_CALL_ACTION = "callAction"
     const val PROVIDER_METHOD_INPUT_ACTION = "inputAction"
     const val PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout"
+    const val PROVIDER_METHOD_MOONLIGHT_CURSOR = "moonlightCursor"
+    const val EXTRA_MOONLIGHT_CURSOR_X = "mx"
+    const val EXTRA_MOONLIGHT_CURSOR_Y = "my"
+    const val EXTRA_MOONLIGHT_CURSOR_VISIBLE = "mv"
 
     const val EXTRA_CALLBACK_BINDER = "cb"
     const val EXTRA_PROC_TOKEN = "proc"

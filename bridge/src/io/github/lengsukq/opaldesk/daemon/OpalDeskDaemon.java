@@ -184,6 +184,7 @@ public final class OpalDeskDaemon implements Runnable {
         this.remoteBridge.setCallActionConsumer(helperBridge::dispatchCallAction);
         this.remoteBridge.setInputActionConsumer(helperBridge::dispatchInputBindingAction);
         this.remoteBridge.setDirectImeTextCommitter(helperBridge::commitTextViaBridgeIme);
+        this.remoteBridge.setMoonlightCursorReporter(helperBridge::pushMoonlightCursor);
         this.remoteBridge.setBridgeImeActiveSupplier(this.imeManager::isBridgeImeConfiguredOrActive);
         this.remoteBridge.setSyncRemoteImeCallback(
                 () -> imeManager.setRemoteSessionActive(remoteBridge.hasAnyRemoteImeRoutedSession()));

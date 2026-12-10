@@ -46,6 +46,7 @@ class BridgeProvider : ContentProvider() {
             BridgeProtocol.PROVIDER_METHOD_CALL_ACTION -> handleCallAction(extras)
             BridgeProtocol.PROVIDER_METHOD_INPUT_ACTION -> handleInputAction(extras)
             BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT -> HostBlackoutSession.handle(extras)
+            BridgeProtocol.PROVIDER_METHOD_MOONLIGHT_CURSOR -> handleMoonlightCursor(extras)
             else -> Bundle()
         }
     }
@@ -134,6 +135,18 @@ class BridgeProvider : ContentProvider() {
     private fun handleRemoteStateChanged(): Bundle {
         if (!BridgeService.sUserStopping) {
             BridgeClient.onPushedRemoteStateChanged()
+        }
+        return Bundle().apply { putBoolean("ok", true) }
+    }
+
+    private fun handleMoonlightCursor(extras: Bundle?): Bundle {
+        val x = extras?.getFloat(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_X, Float.NaN) ?: Float.NaN
+        val y = extras?.getFloat(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_Y, Float.NaN) ?: Float.NaN
+        val visible = extras?.getBoolean(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_VISIBLE, false) == true
+        if (!BridgeService.sUserStopping && x.isFinite() && y.isFinite() &&
+            x in 0f..65_535f && y in 0f..65_535f
+        ) {
+            BridgeClient.onMoonlightCursor(x, y, visible)
         }
         return Bundle().apply { putBoolean("ok", true) }
     }

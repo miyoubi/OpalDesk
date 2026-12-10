@@ -315,6 +315,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public interface MediaActionConsumer { void accept(String op, long positionMs); }
     public interface CallActionConsumer { boolean dispatch(String op, String number, String smsText); }
     public interface InputActionConsumer { boolean dispatch(String actionId); }
+    public interface MoonlightCursorReporter { void report(float x, float y, boolean visible); }
 
     private final AndroidServices services;
     private final DaemonConfig config;
@@ -370,6 +371,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     private volatile CallActionConsumer callActionConsumer;
     private volatile InputActionConsumer inputActionConsumer;
     private volatile java.util.function.BooleanSupplier bridgeImeActiveSupplier = () -> false;
+    private volatile MoonlightCursorReporter moonlightCursorReporter = (x, y, visible) -> {};
 
     public OpalCastCompositorBridge(
             AndroidServices services,
@@ -505,6 +507,9 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     public void setRemoteStateChangeListener(Runnable listener) { this.remoteStateChangeListener = listener; }
     public void setDirectImeTextCommitter(DirectImeTextCommitter committer) { this.directImeCommitter = committer; }
+    public void setMoonlightCursorReporter(MoonlightCursorReporter reporter) {
+        this.moonlightCursorReporter = reporter == null ? (x, y, visible) -> {} : reporter;
+    }
 
     public void setNotificationActionConsumer(NotificationActionConsumer consumer) {
         this.notificationActionConsumer = consumer;
@@ -670,6 +675,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             GameStreamDesktopResources desktop = new GameStreamDesktopResources(server, services, config, sessionHandler,
                     inputRouter, bridgeImeActiveSupplier, lease, desktopToken);
             desktop.setTextCommitter(() -> directImeCommitter);
+            desktop.setCursorReporter(() -> moonlightCursorReporter);
             return desktop;
         } catch (RuntimeException failure) {
             server.releaseGameStreamLease(lease);

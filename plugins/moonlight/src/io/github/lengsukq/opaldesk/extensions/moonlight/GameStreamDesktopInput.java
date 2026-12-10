@@ -50,6 +50,7 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
         x = Math.max(0, Math.min(desktop.width()-1, nx));
         y = Math.max(0, Math.min(desktop.height()-1, ny));
         motion(buttons == 0 ? MotionEvent.ACTION_HOVER_MOVE : MotionEvent.ACTION_MOVE, 0, 0);
+        desktop.updateCursor(x, y, true);
     }
     @Override public synchronized void relative(int dx, int dy) {
         if (ready()) position(x+dx,y+dy);
@@ -184,6 +185,7 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
         if(closed)return;
         touchInput.close();
         gamepadInput.close();
+        desktop.updateCursor(x, y, false);
         if(buttons!=0){buttons=0;motion(MotionEvent.ACTION_CANCEL,0,0);}
         for(int key:heldKeys) desktop.injectKey(KeyEvent.ACTION_UP,key,0,true);
         heldKeys.clear(); repeats.clear(); meta=0;closed=true;

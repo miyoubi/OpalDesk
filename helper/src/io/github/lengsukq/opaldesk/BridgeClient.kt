@@ -43,6 +43,9 @@ import java.util.concurrent.Executors
  * Exposes reactive [sceneFlow] and [statusFlow] streams, 120Hz non-blocking `FLAG_ONEWAY`
  * input/resize dispatchers, and an in-memory [Bitmap] cache for hibernated window snapshots.
  */
+
+data class MoonlightCursor(val x: Float, val y: Float)
+
 object BridgeClient {
     internal const val TAG = "OpalBridgeClient"
     internal val mainHandler = Handler(Looper.getMainLooper())
@@ -95,6 +98,8 @@ object BridgeClient {
 
     internal val _sceneFlow = MutableStateFlow(CompositorScene())
     val sceneFlow: StateFlow<CompositorScene> = _sceneFlow.asStateFlow()
+    private val _moonlightCursorFlow = MutableStateFlow<MoonlightCursor?>(null)
+    val moonlightCursorFlow: StateFlow<MoonlightCursor?> = _moonlightCursorFlow.asStateFlow()
 
     internal val _remoteStatusFlow = MutableStateFlow(RemoteStreamStatus())
     val remoteStatusFlow: StateFlow<RemoteStreamStatus> = _remoteStatusFlow.asStateFlow()
@@ -282,6 +287,10 @@ object BridgeClient {
             inputType = inputType,
             seq = imeReqSeq.incrementAndGet(),
         )
+    }
+
+    fun onMoonlightCursor(x: Float, y: Float, visible: Boolean) {
+        _moonlightCursorFlow.value = if (visible) MoonlightCursor(x, y) else null
     }
 
     fun onPushedRemoteStateChanged() {
@@ -834,6 +843,7 @@ object BridgeClient {
         _statusFlow.value = DaemonStatus(connected = false)
         io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         _sceneFlow.value = CompositorScene()
+        _moonlightCursorFlow.value = null
         _remoteStatusFlow.value = RemoteStreamStatus()
         _pendingPairingFlow.value = null
         _trustedPeersFlow.value = emptyList()

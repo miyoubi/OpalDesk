@@ -57,6 +57,11 @@ public final class GameStreamDesktopResources implements AutoCloseable {
     private volatile Geometry geometry;
     public Geometry geometry(){return geometry;}
     private java.util.function.Supplier<OpalCastCompositorBridge.DirectImeTextCommitter> textCommitter;
+    private java.util.function.Supplier<OpalCastCompositorBridge.MoonlightCursorReporter> cursorReporter =
+            () -> (x, y, visible) -> {};
+    private float lastCursorX = Float.NaN, lastCursorY = Float.NaN;
+    private boolean lastCursorVisible;
+    private long lastCursorPushNs;
 
     GameStreamDesktopResources(RemoteStreamServer server, AndroidServices services,
             DaemonConfig config, OpalCastStandaloneSessionHandler handler,
@@ -182,6 +187,22 @@ public final class GameStreamDesktopResources implements AutoCloseable {
     }
     void setTextCommitter(java.util.function.Supplier<OpalCastCompositorBridge.DirectImeTextCommitter> source) {
         textCommitter=source;
+    }
+    void setCursorReporter(java.util.function.Supplier<OpalCastCompositorBridge.MoonlightCursorReporter> source) {
+        cursorReporter=source;
+    }
+    /** Pushes the pointer to the host cursor so it is composited into the encoded frame. */
+    public synchronized void updateCursor(float x, float y, boolean visible) {
+        if (!ownsDisplay()) return;
+        long now = System.nanoTime();
+        boolean same = visible == lastCursorVisible && !Float.isNaN(lastCursorX)
+                && Math.abs(x - lastCursorX) < 1f && Math.abs(y - lastCursorY) < 1f;
+        if (same || (visible && lastCursorVisible && now - lastCursorPushNs < 16_000_000L)) return;
+        lastCursorX = x;
+        lastCursorY = y;
+        lastCursorVisible = visible;
+        lastCursorPushNs = now;
+        cursorReporter.get().report(x, y, visible);
     }
     public synchronized boolean commitText(String text) {
         if(!ownsDisplay()||textCommitter==null)return false;

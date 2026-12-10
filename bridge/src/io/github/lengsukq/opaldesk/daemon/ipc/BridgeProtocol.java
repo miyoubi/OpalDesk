@@ -40,6 +40,10 @@ public final class BridgeProtocol {
     public static final String PROVIDER_METHOD_CALL_ACTION = "callAction";
     public static final String PROVIDER_METHOD_INPUT_ACTION = "inputAction";
     public static final String PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout";
+    public static final String PROVIDER_METHOD_MOONLIGHT_CURSOR = "moonlightCursor";
+    public static final String EXTRA_MOONLIGHT_CURSOR_X = "mx";
+    public static final String EXTRA_MOONLIGHT_CURSOR_Y = "my";
+    public static final String EXTRA_MOONLIGHT_CURSOR_VISIBLE = "mv";
 
     public static final String EXTRA_SYNC_SCENE_JSON = "sceneJson";
     public static final String EXTRA_SYNC_STATE_SEQ = "stateSeq";

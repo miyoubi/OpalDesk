@@ -328,6 +328,15 @@ public final class HelperClientBridge {
         });
     }
 
+    public void pushMoonlightCursor(float x, float y, boolean visible) {
+        if (config.shuttingDown || !isHelperAlive()) return;
+        Bundle extras = new Bundle();
+        extras.putFloat(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_X, x);
+        extras.putFloat(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_Y, y);
+        extras.putBoolean(BridgeProtocol.EXTRA_MOONLIGHT_CURSOR_VISIBLE, visible);
+        callHelperProvider(BridgeProtocol.PROVIDER_METHOD_MOONLIGHT_CURSOR, extras);
+    }
+
     public void pushNotificationAction(String op, String key, String replyText) {
         dispatchNotificationAction(op, key, replyText, -1);
     }

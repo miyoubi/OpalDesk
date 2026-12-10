@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -615,6 +616,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                     }
                     LaunchedEffect(mouseConfig.nativeSpeed) { BridgeClient.setPointerSpeedAsync(mouseConfig.nativeSpeed) }
                     val remoteCursor by BridgeClient.remoteTrackpadCursorFlow.collectAsState()
+                    val moonlightCursor by BridgeClient.moonlightCursorFlow.collectAsState()
                     val status by BridgeClient.statusFlow.collectAsState()
                     val imeState by BridgeClient.imeStateFlow.collectAsState()
                     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -672,9 +674,11 @@ class ExternalDesktopActivity : ComponentActivity() {
                     } else {
                         null
                     }
+                    val moonlightCursorPx = moonlightCursor?.let { Offset(it.x, it.y) }
                     val suppressSystemCursor = curExtSession.isRemoteCastDisplay ||
                         directCursor != null ||
-                        remoteCursor != null
+                        remoteCursor != null ||
+                        moonlightCursorPx != null
                     LaunchedEffect(suppressSystemCursor) {
                         directRootContainer?.syncSystemPointerIcon()
                     }
@@ -708,7 +712,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 imeActive = directImeVisible,
                                 onToggleSoftKeyboard = { imeController.toggleKeyboard(directImeVisible) },
                                 onLocalOverlayNeedsFocusChanged = { directLocalOverlayNeedsFocus = it },
-                                virtualCursorPx = directCursor ?: remoteCursor,
+                                virtualCursorPx = directCursor ?: remoteCursor ?: moonlightCursorPx,
                                 onPickCustomWallpaper = { launchExternalWallpaperPicker() },
                                 onOpenConsole = { openConsoleOnPrimaryDisplay(this@ExternalDesktopActivity) },
                                 onOpenConsoleSection = { tab, section ->

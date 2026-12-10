@@ -54,7 +54,8 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     }
 
     @Override public String fingerprint() { return fingerprint; }
-    @Override public int inputFeatureFlags(){return 1;}
+    // SECURITY | ABSOLUTE_MOUSE | SERVER_CURSOR: the host draws the pointer into video.
+    @Override public int inputFeatureFlags(){return 7;}
 
     public synchronized String open() throws Exception {
         if (closing.get() || rtsp!=null) throw new IllegalStateException("Launch unavailable");
