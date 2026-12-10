@@ -61,8 +61,8 @@ private val MetalGreen = Color(0xFF6AE07A)
 private val MetalAmber = Color(0xFFF2B84B)
 private val MetalSky = Color(0xFF9CDCFE)
 
-private const val HUD_BASE_WIDTH_DP = 268f
-private const val HUD_BASE_HEIGHT_DP = 232f
+private const val HUD_BASE_WIDTH_DP = 236f
+private const val HUD_BASE_HEIGHT_DP = 198f
 
 internal fun hudFitScale(configured: Float, widthDp: Float, heightDp: Float): Float {
     val widthFit = (widthDp - 20f).coerceAtLeast(64f) / HUD_BASE_WIDTH_DP
@@ -129,8 +129,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
         taskId = taskId,
         pkg = pkg,
         windowLabel = windowLabel,
-        windowWidth = windowWidth,
-        windowHeight = windowHeight,
         isFullscreen = isFullscreen,
     )
 
@@ -187,7 +185,8 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     }
 
     val widthDp = hudWidthDp.dp
-    val labelWidth = (44f * scale).dp
+    val labelWidth = (40f * scale).dp
+    val resolutionLabel = "${windowWidth}x${windowHeight}"
     val frameTimes = snap.frameTimeHistory.filter { it > 0f }
     val modeLabel = String.format(
         Locale.US, "%.1fx %s", density.density,
@@ -195,7 +194,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     )
     val fontSize = (10.5f * scale).sp
     val smallFontSize = (9.2f * scale).sp
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(6.dp)
 
     val dragModifier = if (config.touchPassThrough) {
         Modifier
@@ -237,9 +236,9 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             .background(MetalBgBase.copy(alpha = config.opacity))
             .border(1.dp, MetalBorder, shape)
             .then(dragModifier)
-            .padding(horizontal = (8f * scale).dp, vertical = (7f * scale).dp),
+            .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy((2.5f * scale).dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
             if (config.showDeviceSpecs) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -257,7 +256,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     )
                     Spacer(Modifier.width(6.dp))
                     OpalText(
-                        text = "[${snap.resolutionLabel}]",
+                        text = "[$resolutionLabel]",
                         color = MetalWhite,
                         fontSize = fontSize,
                         fontFamily = FontFamily.Monospace,
@@ -514,7 +513,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     maxRefreshHz = snap.refreshHz.coerceAtLeast(60).toFloat(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((38f * scale).dp),
+                        .height((30f * scale).dp),
                 )
             }
         }

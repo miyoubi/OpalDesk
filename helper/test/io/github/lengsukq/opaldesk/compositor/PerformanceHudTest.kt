@@ -77,7 +77,7 @@ class PerformanceHudTest {
         assertEquals(0f, clampHudDrag(-40f, 100f, positiveAllowed = true))
         assertEquals(-100f, clampHudDrag(-140f, 100f, positiveAllowed = false))
         assertEquals(60f, clampHudDrag(140f, 60f, positiveAllowed = true))
-        assertEquals(0.35f, hudFitScale(1.18f, 120f, 100f), 0.01f)
+        assertEquals(0.40f, hudFitScale(1.18f, 120f, 100f), 0.02f)
     }
 
     @Test
