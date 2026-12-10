@@ -58,7 +58,8 @@ data class PerformanceHudConfig(
     val clusterCores: Boolean = true,
     val showGpu: Boolean = true,
     val showTemperatures: Boolean = true,
-    val separateTempCard: Boolean = false,
+    val showDdrTemp: Boolean = true,
+    val showCamTemp: Boolean = false,
     val showMemory: Boolean = true,
     val showBatteryPower: Boolean = true,
 ) {
@@ -82,7 +83,8 @@ data class PerformanceHudConfig(
         put("clusterCores", clusterCores)
         put("showGpu", showGpu)
         put("showTemp", showTemperatures)
-        put("separateTemp", separateTempCard)
+        put("showDdrTemp", showDdrTemp)
+        put("showCamTemp", showCamTemp)
         put("showMem", showMemory)
         put("showBat", showBatteryPower)
     }.toString()
@@ -128,7 +130,8 @@ data class PerformanceHudConfig(
                     clusterCores = j.optBoolean("clusterCores", true),
                     showGpu = j.optBoolean("showGpu", true),
                     showTemperatures = j.optBoolean("showTemp", true),
-                    separateTempCard = j.optBoolean("separateTemp", false),
+                    showDdrTemp = j.optBoolean("showDdrTemp", true),
+                    showCamTemp = j.optBoolean("showCamTemp", false),
                     showMemory = j.optBoolean("showMem", true),
                     showBatteryPower = j.optBoolean("showBat", true),
                 )

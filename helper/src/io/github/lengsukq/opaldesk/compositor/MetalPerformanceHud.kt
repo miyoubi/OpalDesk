@@ -231,7 +231,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .align(alignment)
             .padding(edgeInsetDp.dp)
@@ -241,19 +241,15 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     (effectiveDragY * density.density).roundToInt(),
                 )
             }
-            .then(dragModifier),
-        verticalArrangement = Arrangement.spacedBy((6f * scale).dp),
+            .width(widthDp)
+            .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
+            .clip(shape)
+            .background(MetalBgBase.copy(alpha = config.opacity))
+            .border(1.dp, MetalBorder, shape)
+            .then(dragModifier)
+            .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
     ) {
-        Box(
-            modifier = Modifier
-                .width(widthDp)
-                .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
-                .clip(shape)
-                .background(MetalBgBase.copy(alpha = config.opacity))
-                .border(1.dp, MetalBorder, shape)
-                .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
             if (config.showDeviceSpecs) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -479,23 +475,27 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 )
             }
 
-            if (config.showTemperatures) {
-                if (!config.separateTempCard) {
-                    listOf(
-                        "DDR:" to PerformanceHudParser.formatTempCompact(snap.ddrTempC),
-                        "BAT:" to PerformanceHudParser.formatTempCompact(snap.batTempC),
-                    ).forEach { (label, value) ->
-                        MetalRangeRow(
-                            label = label,
-                            value = value,
-                            range = "",
-                            labelColor = MetalAmber,
-                            valueColor = MetalWhite,
-                            labelWidth = labelWidth,
-                            fontSize = fontSize,
-                        )
-                    }
-                }
+            if (config.showTemperatures && config.showDdrTemp) {
+                MetalRangeRow(
+                    label = "DDR:",
+                    value = PerformanceHudParser.formatTempCompact(snap.ddrTempC),
+                    range = "",
+                    labelColor = MetalAmber,
+                    valueColor = MetalWhite,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                )
+            }
+            if (config.showTemperatures && config.showCamTemp) {
+                MetalRangeRow(
+                    label = "CAM:",
+                    value = PerformanceHudParser.formatTempCompact(snap.camTempC),
+                    range = "",
+                    labelColor = MetalAmber,
+                    valueColor = MetalWhite,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                )
             }
 
             if (config.showBatteryPower) {
@@ -510,7 +510,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val powerColor = if (snap.isCharging) MetalGreen else MetalAmber
                 MetalRangeRow(
                     label = "Pwr:",
-                    value = batStr,
+                    value = "$batStr ${PerformanceHudParser.formatTempCompact(snap.batTempC)}",
                     range = if (maStr.isEmpty()) "[$wattStr]" else "[$wattStr $maStr]",
                     labelColor = powerColor,
                     valueColor = powerColor,
@@ -530,39 +530,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         .fillMaxWidth()
                         .height((30f * scale).dp),
                 )
-            }
-        }
-        }
-        if (config.separateTempCard && config.showTemperatures) {
-            Box(
-                modifier = Modifier
-                    .width(widthDp)
-                    .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
-                    .clip(shape)
-                    .background(MetalBgBase.copy(alpha = config.opacity))
-                    .border(1.dp, MetalBorder, shape)
-                    .padding(horizontal = (6f * scale).dp, vertical = (5f * scale).dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy((1.5f * scale).dp)) {
-                    MetalRangeRow(
-                        label = "DDR:",
-                        value = PerformanceHudParser.formatTempCompact(snap.ddrTempC),
-                        range = "",
-                        labelColor = MetalAmber,
-                        valueColor = MetalWhite,
-                        labelWidth = labelWidth,
-                        fontSize = fontSize,
-                    )
-                    MetalRangeRow(
-                        label = "BAT:",
-                        value = PerformanceHudParser.formatTempCompact(snap.batTempC),
-                        range = "",
-                        labelColor = MetalAmber,
-                        valueColor = MetalWhite,
-                        labelWidth = labelWidth,
-                        fontSize = fontSize,
-                    )
-                }
             }
         }
     }

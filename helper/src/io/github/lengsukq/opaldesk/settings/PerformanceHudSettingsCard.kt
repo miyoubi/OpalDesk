@@ -352,10 +352,16 @@ internal fun PerformanceHudSettingsGroup(
                     },
                 )
                 OpalSwitchRow(
-                    title = if (isZh) "独立温度卡片" else "Separate Temperature Card",
-                    subtitle = if (isZh) "DDR / 电池温度单独成卡" else "DDR / battery temps in their own card",
-                    checked = hud.separateTempCard,
-                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(separateTempCard = v) } },
+                    title = if (isZh) "显示 DDR 温度" else "Show DDR Temperature",
+                    subtitle = "",
+                    checked = hud.showDdrTemp,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showDdrTemp = v) } },
+                )
+                OpalSwitchRow(
+                    title = if (isZh) "显示相机温度" else "Show CAM Temperature",
+                    subtitle = if (isZh) "部分设备不提供相机温度传感器" else "Some devices do not expose a camera sensor",
+                    checked = hud.showCamTemp,
+                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showCamTemp = v) } },
                 )
                 OpalSwitchRow(
                     title = if (isZh) "GPU 负载与频率" else "GPU Usage & Clock",

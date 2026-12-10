@@ -45,6 +45,7 @@ data class DaemonTelemetryPayload(
     val gpuTempC: Float = Float.NaN,
     val batTempC: Float = Float.NaN,
     val ddrTempC: Float = Float.NaN,
+    val camTempC: Float = Float.NaN,
 )
 
 data class WindowFpsPayload(
@@ -74,6 +75,7 @@ data class PerformanceHudSnapshot(
     val gpuTempC: Float = Float.NaN,
     val batTempC: Float = Float.NaN,
     val ddrTempC: Float = Float.NaN,
+    val camTempC: Float = Float.NaN,
     val batteryPct: Int = -1,
     val isCharging: Boolean = false,
     val powerWatts: Float = Float.NaN,
@@ -111,6 +113,7 @@ object PerformanceHudParser {
                 gpuTempC = j.optDouble("gpuTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 batTempC = j.optDouble("batTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 ddrTempC = j.optDouble("ddrTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
+                camTempC = j.optDouble("camTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
             )
         }.getOrDefault(DaemonTelemetryPayload())
     }
@@ -314,6 +317,7 @@ internal fun rememberPerformanceHudSnapshot(
                     gpuTempC = daemon.gpuTempC,
                     batTempC = batTempC,
                     ddrTempC = daemon.ddrTempC,
+                    camTempC = daemon.camTempC,
                     batteryPct = batPct,
                     isCharging = charging,
                     powerWatts = powerWatts,

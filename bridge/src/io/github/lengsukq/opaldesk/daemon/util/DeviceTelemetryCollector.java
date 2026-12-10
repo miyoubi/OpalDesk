@@ -69,12 +69,15 @@ public final class DeviceTelemetryCollector {
         public final float gpuTempC;
         public final float batteryTempC;
         public final float ddrTempC;
+        public final float camTempC;
 
-        public ThermalSample(float cpuTempC, float gpuTempC, float batteryTempC, float ddrTempC) {
+        public ThermalSample(float cpuTempC, float gpuTempC, float batteryTempC,
+                             float ddrTempC, float camTempC) {
             this.cpuTempC = cpuTempC;
             this.gpuTempC = gpuTempC;
             this.batteryTempC = batteryTempC;
             this.ddrTempC = ddrTempC;
+            this.camTempC = camTempC;
         }
     }
 
@@ -140,6 +143,7 @@ public final class DeviceTelemetryCollector {
         sb.append(",\"gpuTempC\":").append(formatFloatOrNeg(thermal.gpuTempC));
         sb.append(",\"batTempC\":").append(formatFloatOrNeg(thermal.batteryTempC));
         sb.append(",\"ddrTempC\":").append(formatFloatOrNeg(thermal.ddrTempC));
+        sb.append(",\"camTempC\":").append(formatFloatOrNeg(thermal.camTempC));
         sb.append('}');
         return sb.toString();
     }
@@ -367,9 +371,10 @@ public final class DeviceTelemetryCollector {
         float gpuMax = -1f;
         float batMax = -1f;
         float ddrMax = -1f;
+        float camMax = -1f;
         File thermalDir = new File(sysRoot, "class/thermal");
         File[] zones = thermalDir.listFiles();
-        if (zones == null) return new ThermalSample(-1f, -1f, -1f, -1f);
+        if (zones == null) return new ThermalSample(-1f, -1f, -1f, -1f, -1f);
         for (File z : zones) {
             if (!z.getName().startsWith("thermal_zone")) continue;
             String type = readFirstLine(new File(z, "type"));
@@ -382,6 +387,8 @@ public final class DeviceTelemetryCollector {
                 if (tempC > gpuMax) gpuMax = tempC;
             } else if (t.contains("ddr") || t.contains("dram") || t.contains("lpddr") || t.contains("emc")) {
                 if (tempC > ddrMax) ddrMax = tempC;
+            } else if (t.contains("cam") || t.contains("camera") || t.contains("isp")) {
+                if (tempC > camMax) camMax = tempC;
             } else if (t.contains("batt") || t.contains("battery") || t.contains("bms")) {
                 if (tempC > batMax) batMax = tempC;
             } else if (t.contains("cpu") || t.contains("tsens") || t.contains("soc")
@@ -390,7 +397,7 @@ public final class DeviceTelemetryCollector {
                 if (tempC > cpuMax) cpuMax = tempC;
             }
         }
-        return new ThermalSample(cpuMax, gpuMax, batMax, ddrMax);
+        return new ThermalSample(cpuMax, gpuMax, batMax, ddrMax, camMax);
     }
 
     static float normalizeTempCelsius(long raw) {
