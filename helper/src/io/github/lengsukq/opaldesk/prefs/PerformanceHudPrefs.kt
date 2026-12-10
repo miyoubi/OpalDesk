@@ -47,7 +47,7 @@ data class PerformanceHudConfig(
     val scale: HudScale = HudScale.STANDARD,
     val refreshIntervalMs: Int = 250,
     val touchPassThrough: Boolean = false,
-    val rootTelemetry: Boolean = false,
+    val rootTelemetry: Boolean? = null, // null = follow daemon root-enhanced state
     val enabledApps: Set<String> = emptySet(),
     val showAppTitle: Boolean = true,
     val showChipsetTitle: Boolean = true,
@@ -72,7 +72,7 @@ data class PerformanceHudConfig(
         put("scale", scale.id)
         put("refreshMs", refreshIntervalMs)
         put("passThrough", touchPassThrough)
-        put("rootTelemetry", rootTelemetry)
+        rootTelemetry?.let { put("rootTelemetry", it) }
         put("apps", JSONArray().apply { enabledApps.sorted().forEach { put(it) } })
         put("showAppTitle", showAppTitle)
         put("showChipset", showChipsetTitle)
@@ -119,7 +119,7 @@ data class PerformanceHudConfig(
                         }
                     },
                     touchPassThrough = j.optBoolean("passThrough", false),
-                    rootTelemetry = j.optBoolean("rootTelemetry", false),
+                    rootTelemetry = if (j.has("rootTelemetry")) j.optBoolean("rootTelemetry", false) else null,
                     enabledApps = monitoredApps,
                     showAppTitle = j.optBoolean("showAppTitle", true),
                     showChipsetTitle = j.optBoolean("showChipset", true),

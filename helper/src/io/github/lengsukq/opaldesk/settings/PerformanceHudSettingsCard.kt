@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +34,7 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
 import io.github.lengsukq.opaldesk.ui.OpalText
+import io.github.lengsukq.opaldesk.ui.OpalTextInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -44,12 +48,14 @@ internal fun PerformanceHudSettingsGroup(
     val ctx = LocalContext.current
     val hud by remember(ctx) { PerformanceHudPrefs.observe(ctx) }.collectAsState()
     val scene by bridge.sceneFlow.collectAsState()
+    val daemonStatus by bridge.statusFlow.collectAsState()
     var installedApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
+    var appQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(hud.enabled) {
         if (hud.enabled && installedApps.isEmpty()) {
             installedApps = withContext(Dispatchers.IO) {
-                AppCatalogRepository.loadLaunchableApps(ctx).take(16)
+                AppCatalogRepository.loadLaunchableApps(ctx)
             }
         }
     }
@@ -105,31 +111,70 @@ internal fun PerformanceHudSettingsGroup(
                 }
             }
             if (installedApps.isNotEmpty()) {
+                val query = appQuery.trim().lowercase()
+                val filteredApps = installedApps
+                    .filter { query.isEmpty() || it.label.lowercase().contains(query) || it.pkg.lowercase().contains(query) }
+                    .sortedBy { it.label.lowercase() }
                 OpalText(
-                    text = if (isZh) "或选择应用" else "Or Pick App",
+                    text = if (isZh) "全部应用（已选 ${hud.enabledApps.size}）"
+                    else "All apps (${hud.enabledApps.size} selected)",
                     fontSize = 11.5.sp,
                     color = OpalPalette.TextSecondary,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                OpalTextInput(
+                    value = appQuery,
+                    onValueChange = { appQuery = it },
+                    placeholder = if (isZh) "搜索应用名称或包名" else "Search app name or package",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    installedApps.forEach { app ->
-                        DexSettingsInlineChip(
-                            label = app.label,
-                            selected = hud.enabledApps.contains(app.pkg),
-                            onClick = {
+                    OpalButton(
+                        label = if (isZh) "全选结果" else "Select results",
+                        compact = true,
+                        filled = false,
+                        onClick = {
+                            PerformanceHudPrefs.update(ctx) { cur ->
+                                val add = filteredApps.map { it.pkg }.toSet()
+                                cur.copy(enabled = true, enabledApps = cur.enabledApps + add)
+                            }
+                        },
+                    )
+                    OpalButton(
+                        label = if (isZh) "取消结果" else "Clear results",
+                        compact = true,
+                        filled = false,
+                        onClick = {
+                            val remove = filteredApps.map { it.pkg }.toSet()
+                            PerformanceHudPrefs.update(ctx) { cur ->
+                                cur.copy(enabledApps = cur.enabledApps - remove)
+                            }
+                        },
+                    )
+                }
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                    items(filteredApps, key = { it.appKey }) { app ->
+                        OpalSwitchRow(
+                            title = app.label,
+                            subtitle = app.pkg,
+                            checked = hud.enabledApps.contains(app.pkg),
+                            onCheckedChange = { checked ->
                                 PerformanceHudPrefs.update(ctx) { cur ->
-                                    val apps = if (hud.enabledApps.contains(app.pkg)) {
-                                        cur.enabledApps - app.pkg
-                                    } else {
-                                        cur.enabledApps + app.pkg
-                                    }
+                                    val apps = if (checked) cur.enabledApps + app.pkg else cur.enabledApps - app.pkg
                                     cur.copy(enabled = true, enabledApps = apps)
                                 }
                             },
                         )
                     }
+                }
+                if (filteredApps.isEmpty()) {
+                    OpalText(
+                        text = if (isZh) "没有匹配的应用" else "No matching apps",
+                        fontSize = 11.5.sp,
+                        color = OpalPalette.TextSecondary,
+                    )
                 }
             }
 
@@ -187,17 +232,19 @@ internal fun PerformanceHudSettingsGroup(
                 color = OpalPalette.TextSecondary,
             )
             val refreshIdx = when (hud.refreshIntervalMs) {
-                500 -> 0
-                2000 -> 2
-                else -> 1
+                250 -> 0
+                500 -> 1
+                2000 -> 3
+                else -> 2
             }
             OpalSegmentedRow(
-                options = listOf("500ms", "1.0s", "2.0s"),
+                options = listOf("250ms", "500ms", "1.0s", "2.0s"),
                 selectedIndex = refreshIdx,
                 onSelect = { idx ->
                     val ms = when (idx) {
-                        0 -> 500
-                        2 -> 2000
+                        0 -> 250
+                        1 -> 500
+                        3 -> 2000
                         else -> 1000
                     }
                     PerformanceHudPrefs.update(ctx) { it.copy(refreshIntervalMs = ms) }
@@ -236,9 +283,9 @@ internal fun PerformanceHudSettingsGroup(
             )
             OpalSwitchRow(
                 title = if (isZh) "Root 读取 GPU 频率" else "Root-Assisted GPU Clock",
-                subtitle = if (isZh) "部分 ROM 禁止 shell 读取 GPU 节点；开启后临时通过 su 读取时钟"
-                else "Some ROMs hide GPU nodes from shell; enables a bounded su read for the clock",
-                checked = hud.rootTelemetry,
+                subtitle = if (isZh) "Root 模式下默认开启；部分 ROM 禁止 shell 读取 GPU 节点时通过 su 读取时钟"
+                else "On by default under root; bounded su read when ROM hides GPU nodes from shell",
+                checked = hud.rootTelemetry ?: daemonStatus.rootEnhanced,
                 onCheckedChange = { enabled ->
                     PerformanceHudPrefs.update(ctx) { it.copy(rootTelemetry = enabled) }
                 },
