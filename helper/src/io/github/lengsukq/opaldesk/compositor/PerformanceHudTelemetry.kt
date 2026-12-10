@@ -217,10 +217,9 @@ internal fun rememberPerformanceHudSnapshot(
     val status by BridgeClient.statusFlow.collectAsState()
     var snapshot by remember(windowId) { mutableStateOf(PerformanceHudSnapshot()) }
 
-    val allowRootRead = config.rootTelemetry ?: status.rootEnhanced
     LaunchedEffect(
         windowId, taskId, pkg, isFullscreen, config.enabled, config.refreshIntervalMs,
-        allowRootRead, status.connected,
+        status.connected,
     ) {
         if (!config.enabled) return@LaunchedEffect
         val maxHistory = 36
@@ -233,7 +232,7 @@ internal fun rememberPerformanceHudSnapshot(
             val intervalMs = config.refreshIntervalMs.toLong().coerceIn(200L, 3000L)
             val next = withContext(Dispatchers.IO) {
                 val daemonRaw = if (status.connected) {
-                    BridgeClient.fetchDeviceTelemetryJson(allowRootRead = allowRootRead)
+                    BridgeClient.fetchDeviceTelemetryJson()
                 } else ""
                 val daemon = PerformanceHudParser.parseDaemonJson(daemonRaw)
 

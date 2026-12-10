@@ -86,7 +86,7 @@ public class DeviceTelemetryCollectorTest {
         writeText(new File(tz3, "temp"), "45200\n");
 
         DeviceTelemetryCollector collector = new DeviceTelemetryCollector(proc, sys);
-        String json = collector.collectJson(false);
+        String json = collector.collectJson();
         assertTrue(json.contains("\"gpuPct\":25"));
         assertTrue(json.contains("\"gpuMhz\":680"));
         assertTrue(json.contains("\"ramTotalKb\":8000000"));

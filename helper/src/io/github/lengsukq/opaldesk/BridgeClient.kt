@@ -787,8 +787,7 @@ object BridgeClient {
     fun fetchDaemonLogs(maxLines: Int = 300): String = fetchDaemonLogsImpl(maxLines)
     fun fetchDaemonLogsAsync(maxLines: Int = 300, onDone: ((String) -> Unit)? = null) =
         fetchDaemonLogsAsyncImpl(maxLines, onDone)
-    fun fetchDeviceTelemetryJson(allowRootRead: Boolean = false): String =
-        fetchDeviceTelemetryJsonImpl(allowRootRead)
+    fun fetchDeviceTelemetryJson(): String = fetchDeviceTelemetryJsonImpl()
     fun fetchWindowFpsJson(taskId: Int, pkg: String): String = fetchWindowFpsJsonImpl(taskId, pkg)
 
     fun shutdownDaemonSync(

@@ -545,13 +545,13 @@ internal fun BridgeClient.fetchDaemonLogsImpl(maxLines: Int): String {
     return logs
 }
 
-internal fun BridgeClient.fetchDeviceTelemetryJsonImpl(allowRootRead: Boolean): String {
+internal fun BridgeClient.fetchDeviceTelemetryJsonImpl(): String {
     val svc = getService() ?: return ""
     return transact(
         svc,
         BridgeProtocol.Tx.GET_DEVICE_TELEMETRY,
         oneway = false,
-        writeArgs = { data -> data.writeInt(if (allowRootRead) 1 else 0) },
+        writeArgs = {},
     ) { it.readString().orEmpty() }.orEmpty()
 }
 
