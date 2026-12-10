@@ -645,6 +645,7 @@ fun CompositorWindowFrameNode(
                         windowLabel = currentWin.title.ifBlank { currentWin.pkg.substringAfterLast('.') },
                         windowWidth = currentWin.contentWidth,
                         windowHeight = currentWin.contentHeight,
+                        isFullscreen = currentWin.isFullscreen,
                     )
                 }
             }
