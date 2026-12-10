@@ -103,7 +103,6 @@ private fun MetalMetricRow(
             fontSize = valueFontSize,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
-            textAlign = TextAlign.End,
             modifier = Modifier.weight(1f),
         )
     }
@@ -188,7 +187,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     }
 
     val widthDp = hudWidthDp.dp
-    val labelWidth = (50f * scale).dp
+    val labelWidth = (38f * scale).dp
     val modeLabel = String.format(
         Locale.US, "%.1fx %s", density.density,
         if (isFullscreen) "Fullscreen" else "Windowed",
@@ -308,7 +307,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     )
                     Row(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OpalText(
@@ -344,17 +343,37 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         )
                     }
                 }
-                MetalMetricRow(
-                    label = "Pre:",
-                    value = if (snap.frameTimeMs > 0f) {
-                        String.format(Locale.US, "%.2f ms [%s]", snap.frameTimeMs, snap.windowLabel)
-                    } else "— ms [${snap.windowLabel}]",
-                    labelColor = MetalCyan,
-                    valueColor = MetalCyan,
-                    labelWidth = labelWidth,
-                    fontSize = fontSize,
-                    valueFontSize = smallFontSize,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OpalText(
+                            text = "Pre:",
+                            color = MetalCyan,
+                            fontSize = fontSize,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        OpalText(
+                            text = if (snap.frameTimeMs > 0f) {
+                                String.format(Locale.US, "%.2f ms", snap.frameTimeMs)
+                            } else "— ms",
+                            color = MetalCyan,
+                            fontSize = smallFontSize,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                        )
+                    }
+                    OpalText(
+                        text = snap.windowLabel,
+                        color = MetalMuted,
+                        fontSize = smallFontSize,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    )
+                }
             }
 
             if (config.showCpuCores) {
@@ -429,7 +448,16 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val bTemp = PerformanceHudParser.formatTemp(snap.batTempC)
                 MetalMetricRow(
                     label = "Temp:",
-                    value = "CPU $cTemp · GPU $gTemp · DDR $dTemp · BAT $bTemp",
+                    value = "CPU $cTemp · GPU $gTemp",
+                    labelColor = MetalAmber,
+                    valueColor = MetalWhite,
+                    labelWidth = labelWidth,
+                    fontSize = fontSize,
+                    valueFontSize = smallFontSize,
+                )
+                MetalMetricRow(
+                    label = "",
+                    value = "DDR $dTemp · BAT $bTemp",
                     labelColor = MetalAmber,
                     valueColor = MetalWhite,
                     labelWidth = labelWidth,
