@@ -54,7 +54,6 @@ data class WindowFpsPayload(
 
 data class PerformanceHudSnapshot(
     val deviceTitle: String = "",
-    val resolutionLabel: String = "",
     val refreshHz: Int = 60,
     val windowLabel: String = "",
     val fps: Float = 0f,
@@ -165,8 +164,6 @@ internal fun rememberPerformanceHudSnapshot(
     taskId: Int,
     pkg: String,
     windowLabel: String,
-    windowWidth: Int,
-    windowHeight: Int,
     isFullscreen: Boolean,
 ): PerformanceHudSnapshot {
     val ctx = LocalContext.current
@@ -272,7 +269,6 @@ internal fun rememberPerformanceHudSnapshot(
 
                 PerformanceHudSnapshot(
                     deviceTitle = deviceTitle,
-                    resolutionLabel = "${windowWidth}x${windowHeight}",
                     refreshHz = if (status.targetFps > 0) status.targetFps else 60,
                     windowLabel = windowLabel,
                     fps = fps,
