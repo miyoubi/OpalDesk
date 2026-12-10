@@ -36,9 +36,9 @@ data class PerformanceHudConfig(
     val dragOffsetYdp: Float = 0f,
     val opacity: Float = 0.82f,
     val scale: HudScale = HudScale.STANDARD,
-    val refreshIntervalMs: Int = 1000,
+    val refreshIntervalMs: Int = 250,
     val touchPassThrough: Boolean = false,
-    val rootTelemetry: Boolean = false,
+    val rootTelemetry: Boolean? = null, // null = follow daemon root-enhanced state
     val enabledApps: Set<String> = emptySet(),
     val showDeviceSpecs: Boolean = true,
     val showFpsAndGraph: Boolean = true,
@@ -57,7 +57,7 @@ data class PerformanceHudConfig(
         put("scale", scale.id)
         put("refreshMs", refreshIntervalMs)
         put("passThrough", touchPassThrough)
-        put("rootTelemetry", rootTelemetry)
+        rootTelemetry?.let { put("rootTelemetry", it) }
         put("apps", JSONArray().apply { enabledApps.sorted().forEach { put(it) } })
         put("showSpecs", showDeviceSpecs)
         put("showFps", showFpsAndGraph)
@@ -74,6 +74,8 @@ data class PerformanceHudConfig(
             return runCatching {
                 val j = JSONObject(raw)
                 val apps = j.optJSONArray("apps")
+                // Old offsets were relative to the full compositor canvas; they are invalid inside a window.
+                val legacyConfig = apps == null
                 val monitoredApps = if (apps != null) {
                     (0 until apps.length()).mapNotNull { apps.optString(it, "").takeIf { s -> s.isNotBlank() } }.toSet()
                 } else {
@@ -83,19 +85,20 @@ data class PerformanceHudConfig(
                 PerformanceHudConfig(
                     enabled = j.optBoolean("enabled", false),
                     corner = HudCorner.fromId(j.optInt("corner", HudCorner.TOP_RIGHT.id)),
-                    dragOffsetXdp = j.optDouble("dragX", 0.0).toFloat().coerceIn(-1200f, 1200f),
-                    dragOffsetYdp = j.optDouble("dragY", 0.0).toFloat().coerceIn(-1200f, 1200f),
+                    dragOffsetXdp = if (legacyConfig) 0f else j.optDouble("dragX", 0.0).toFloat().coerceIn(-1200f, 1200f),
+                    dragOffsetYdp = if (legacyConfig) 0f else j.optDouble("dragY", 0.0).toFloat().coerceIn(-1200f, 1200f),
                     opacity = j.optDouble("opacity", 0.82).toFloat().coerceIn(0.35f, 0.96f),
                     scale = HudScale.fromId(j.optInt("scale", HudScale.STANDARD.id)),
-                    refreshIntervalMs = j.optInt("refreshMs", 1000).let {
+                    refreshIntervalMs = j.optInt("refreshMs", 250).let {
                         when {
+                            it <= 250 -> 250
                             it <= 500 -> 500
                             it >= 2000 -> 2000
                             else -> 1000
                         }
                     },
                     touchPassThrough = j.optBoolean("passThrough", false),
-                    rootTelemetry = j.optBoolean("rootTelemetry", false),
+                    rootTelemetry = if (j.has("rootTelemetry")) j.optBoolean("rootTelemetry", false) else null,
                     enabledApps = monitoredApps,
                     showDeviceSpecs = j.optBoolean("showSpecs", true),
                     showFpsAndGraph = j.optBoolean("showFps", true),

@@ -56,6 +56,22 @@ private val MetalGreen = Color(0xFF6AE07A)
 private val MetalAmber = Color(0xFFF2B84B)
 private val MetalSky = Color(0xFF9CDCFE)
 
+private const val HUD_BASE_WIDTH_DP = 268f
+private const val HUD_BASE_HEIGHT_DP = 232f
+
+internal fun hudFitScale(configured: Float, widthDp: Float, heightDp: Float): Float {
+    val widthFit = (widthDp - 20f).coerceAtLeast(64f) / HUD_BASE_WIDTH_DP
+    val heightFit = (heightDp - 20f).coerceAtLeast(64f) / HUD_BASE_HEIGHT_DP
+    return minOf(configured, widthFit, heightFit).coerceIn(0.55f, 1.18f)
+}
+
+internal fun clampHudDrag(offsetDp: Float, freeSpaceDp: Float, positiveAllowed: Boolean): Float =
+    if (positiveAllowed) {
+        offsetDp.coerceIn(0f, freeSpaceDp)
+    } else {
+        offsetDp.coerceIn(-freeSpaceDp, 0f)
+    }
+
 @Composable
 internal fun BoxScope.MetalPerformanceHudOverlay(
     config: PerformanceHudConfig,
@@ -90,8 +106,20 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     var dragX by remember(config.dragOffsetXdp) { mutableFloatStateOf(config.dragOffsetXdp) }
     var dragY by remember(config.dragOffsetYdp) { mutableFloatStateOf(config.dragOffsetYdp) }
 
-    val scale = config.scale.factor
-    val widthDp = (268f * scale).dp
+    // Adapt size and drag range to this window instead of the old compositor canvas.
+    val contentWidthDp = with(density) { windowWidth.toDp().value }
+    val contentHeightDp = with(density) { windowHeight.toDp().value }
+    val scale = hudFitScale(config.scale.factor, contentWidthDp, contentHeightDp)
+    val hudWidthDp = HUD_BASE_WIDTH_DP * scale
+    val hudHeightDp = HUD_BASE_HEIGHT_DP * scale
+    val freeX = (contentWidthDp - hudWidthDp - 16f).coerceAtLeast(0f)
+    val freeY = (contentHeightDp - hudHeightDp - 16f).coerceAtLeast(0f)
+    val dragXPositive = config.corner == HudCorner.TOP_LEFT || config.corner == HudCorner.BOTTOM_LEFT
+    val dragYPositive = config.corner == HudCorner.TOP_LEFT || config.corner == HudCorner.TOP_RIGHT
+    val effectiveDragX = clampHudDrag(dragX, freeX, dragXPositive)
+    val effectiveDragY = clampHudDrag(dragY, freeY, dragYPositive)
+
+    val widthDp = hudWidthDp.dp
     val fontSize = (10.5f * scale).sp
     val smallFontSize = (9.2f * scale).sp
     val shape = RoundedCornerShape(7.dp)
@@ -99,17 +127,23 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     val dragModifier = if (config.touchPassThrough) {
         Modifier
     } else {
-        Modifier.pointerInput(config.corner) {
+        Modifier.pointerInput(config.corner, freeX, freeY) {
             detectDragGestures(
                 onDragEnd = {
+                    val savedX = dragX
+                    val savedY = dragY
                     PerformanceHudPrefs.update(ctx) {
-                        it.copy(dragOffsetXdp = dragX, dragOffsetYdp = dragY)
+                        it.copy(dragOffsetXdp = savedX, dragOffsetYdp = savedY)
                     }
                 },
             ) { change, dragAmount ->
                 change.consume()
-                dragX = (dragX + dragAmount.x / density.density).coerceIn(-1200f, 1200f)
-                dragY = (dragY + dragAmount.y / density.density).coerceIn(-1200f, 1200f)
+                dragX = clampHudDrag(
+                    effectiveDragX + dragAmount.x / density.density, freeX, dragXPositive,
+                )
+                dragY = clampHudDrag(
+                    effectiveDragY + dragAmount.y / density.density, freeY, dragYPositive,
+                )
             }
         }
     }
@@ -120,8 +154,8 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             .padding(8.dp)
             .offset {
                 IntOffset(
-                    (dragX * density.density).roundToInt(),
-                    (dragY * density.density).roundToInt(),
+                    (effectiveDragX * density.density).roundToInt(),
+                    (effectiveDragY * density.density).roundToInt(),
                 )
             }
             .width(widthDp)
@@ -235,7 +269,8 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OpalText(
                         text = "Pre:",
@@ -245,12 +280,13 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     )
                     OpalText(
                         text = if (snap.frameTimeMs > 0f) {
-                            String.format(Locale.US, "%.2f ms  [%s]", snap.frameTimeMs, snap.windowLabel)
-                        } else "— ms  [${snap.windowLabel}]",
+                            String.format(Locale.US, "%.2f ms [%s]", snap.frameTimeMs, snap.windowLabel)
+                        } else "— ms [${snap.windowLabel}]",
                         color = MetalCyan,
                         fontSize = smallFontSize,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

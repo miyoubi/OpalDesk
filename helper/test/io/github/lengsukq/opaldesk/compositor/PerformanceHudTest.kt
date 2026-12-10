@@ -71,6 +71,23 @@ class PerformanceHudTest {
     }
 
     @Test
+    fun hudPlacementClampsToWindow() {
+        assertEquals(0f, clampHudDrag(-40f, 100f, positiveAllowed = true))
+        assertEquals(-100f, clampHudDrag(-140f, 100f, positiveAllowed = false))
+        assertEquals(60f, clampHudDrag(140f, 60f, positiveAllowed = true))
+        assertEquals(0.55f, hudFitScale(1.18f, 120f, 100f), 0.01f)
+    }
+
+    @Test
+    fun legacyConfigDropsStaleCompositorOffsets() {
+        val legacy = """{"enabled":true,"pinnedPkg":"com.example.game","dragX":-800,"dragY":-600}"""
+        val decoded = PerformanceHudConfig.fromJsonString(legacy)
+        assertEquals(0f, decoded.dragOffsetXdp)
+        assertEquals(0f, decoded.dragOffsetYdp)
+        assertEquals(null, decoded.rootTelemetry)
+    }
+
+    @Test
     fun parseWindowFpsJson() {
         val payload = PerformanceHudParser.parseWindowFpsJson(
             """{"fps":58.7,"frameMs":17.04,"source":"gfxinfo"}"""
