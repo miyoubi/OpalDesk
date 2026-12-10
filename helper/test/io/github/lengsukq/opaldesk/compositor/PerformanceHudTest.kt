@@ -21,6 +21,7 @@ class PerformanceHudTest {
             scale = HudScale.LARGE,
             refreshIntervalMs = 500,
             touchPassThrough = true,
+            rootTelemetry = true,
             enabledApps = setOf("com.example.game", "com.example.other"),
             showDeviceSpecs = false,
             showFpsAndGraph = true,

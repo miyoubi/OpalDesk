@@ -234,6 +234,15 @@ internal fun PerformanceHudSettingsGroup(
                     PerformanceHudPrefs.update(ctx) { it.copy(touchPassThrough = pass) }
                 },
             )
+            OpalSwitchRow(
+                title = if (isZh) "Root 读取 GPU 频率" else "Root-Assisted GPU Clock",
+                subtitle = if (isZh) "部分 ROM 禁止 shell 读取 GPU 节点；开启后临时通过 su 读取时钟"
+                else "Some ROMs hide GPU nodes from shell; enables a bounded su read for the clock",
+                checked = hud.rootTelemetry,
+                onCheckedChange = { enabled ->
+                    PerformanceHudPrefs.update(ctx) { it.copy(rootTelemetry = enabled) }
+                },
+            )
 
             DexSettingsDivider()
             OpalText(
