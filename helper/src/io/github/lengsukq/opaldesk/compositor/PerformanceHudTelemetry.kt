@@ -6,20 +6,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
-import android.os.SystemClock
-import android.view.Choreographer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.lengsukq.opaldesk.BridgeClient
-import io.github.lengsukq.opaldesk.prefs.FpsTargetMode
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudConfig
-import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.widgets.DockTelemetryMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -43,14 +39,16 @@ data class DaemonTelemetryPayload(
     val cores: List<CpuCoreTelemetry> = emptyList(),
     val gpuPct: Int = -1,
     val gpuMhz: Int = -1,
-    val gpuMemBytes: Long = -1L,
     val ramTotalKb: Long = -1L,
     val ramAvailKb: Long = -1L,
     val cpuTempC: Float = Float.NaN,
     val gpuTempC: Float = Float.NaN,
     val batTempC: Float = Float.NaN,
-    val ddrMhz: Int = -1,
-    val ddrMaxMhz: Int = -1,
+)
+
+data class WindowFpsPayload(
+    val fps: Float = -1f,
+    val frameTimeMs: Float = -1f,
 )
 
 data class PerformanceHudSnapshot(
@@ -58,8 +56,7 @@ data class PerformanceHudSnapshot(
     val resolutionLabel: String = "",
     val modeLabel: String = "",
     val refreshHz: Int = 60,
-    val fpsTargetLabel: String = "Compositor",
-    val fpsHookedWindow: Boolean = false,
+    val windowLabel: String = "",
     val fps: Float = 0f,
     val minFps: Float = 0f,
     val maxFps: Float = 0f,
@@ -70,7 +67,6 @@ data class PerformanceHudSnapshot(
     val cores: List<CpuCoreTelemetry> = emptyList(),
     val gpuPct: Int = -1,
     val gpuFreqMhz: Int = -1,
-    val gpuMemBytes: Long = -1L,
     val ramUsedBytes: Long = -1L,
     val ramFreeBytes: Long = -1L,
     val ramTotalBytes: Long = -1L,
@@ -81,8 +77,6 @@ data class PerformanceHudSnapshot(
     val isCharging: Boolean = false,
     val powerWatts: Float = Float.NaN,
     val currentMa: Int = 0,
-    val ddrMhz: Int = -1,
-    val ddrMaxMhz: Int = -1,
 )
 
 object PerformanceHudParser {
@@ -110,16 +104,24 @@ object PerformanceHudParser {
                 cores = cores,
                 gpuPct = j.optInt("gpuPct", -1),
                 gpuMhz = j.optInt("gpuMhz", -1),
-                gpuMemBytes = j.optLong("gpuMemBytes", -1L),
                 ramTotalKb = j.optLong("ramTotalKb", -1L),
                 ramAvailKb = j.optLong("ramAvailKb", -1L),
                 cpuTempC = j.optDouble("cpuTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 gpuTempC = j.optDouble("gpuTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
                 batTempC = j.optDouble("batTempC", -1.0).toFloat().let { if (it < 0f) Float.NaN else it },
-                ddrMhz = j.optInt("ddrMhz", -1),
-                ddrMaxMhz = j.optInt("ddrMaxMhz", -1),
             )
         }.getOrDefault(DaemonTelemetryPayload())
+    }
+
+    fun parseWindowFpsJson(raw: String?): WindowFpsPayload {
+        if (raw.isNullOrBlank()) return WindowFpsPayload()
+        return runCatching {
+            val j = JSONObject(raw)
+            WindowFpsPayload(
+                fps = j.optDouble("fps", -1.0).toFloat().coerceAtLeast(0f),
+                frameTimeMs = j.optDouble("frameMs", -1.0).toFloat().coerceAtLeast(0f),
+            )
+        }.getOrDefault(WindowFpsPayload())
     }
 
     fun formatBytesCompact(bytes: Long): String {
@@ -146,11 +148,6 @@ object PerformanceHudParser {
         }
     }
 
-    fun formatDdrSpeed(mhz: Int): String {
-        if (mhz <= 0) return "—"
-        return "${mhz}MHz"
-    }
-
     fun normalizeCurrentMa(rawCurrentNow: Int): Int {
         if (rawCurrentNow == Int.MIN_VALUE || rawCurrentNow == 0) return 0
         val absVal = abs(rawCurrentNow)
@@ -162,42 +159,18 @@ object PerformanceHudParser {
 @Composable
 internal fun rememberPerformanceHudSnapshot(
     config: PerformanceHudConfig,
-    scene: CompositorScene,
-    daemonConnected: Boolean,
-    canvasW: Int,
-    canvasH: Int,
-    densityScale: Float,
-    refreshHz: Int,
-    isExternalMonitor: Boolean,
+    windowId: Int,
+    taskId: Int,
+    pkg: String,
+    windowLabel: String,
+    windowWidth: Int,
+    windowHeight: Int,
 ): PerformanceHudSnapshot {
     val ctx = LocalContext.current
-    var snapshot by remember { mutableStateOf(PerformanceHudSnapshot()) }
+    val status by BridgeClient.statusFlow.collectAsState()
+    var snapshot by remember(windowId) { mutableStateOf(PerformanceHudSnapshot()) }
 
-    // Track global compositor Choreographer frames while HUD is enabled
-    DisposableEffect(config.enabled) {
-        if (!config.enabled) return@DisposableEffect onDispose {}
-        val choreographer = Choreographer.getInstance()
-        var running = true
-        val callback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                if (!running) return
-                WindowFpsTracker.recordCompositorFrame(SystemClock.elapsedRealtimeNanos())
-                choreographer.postFrameCallback(this)
-            }
-        }
-        choreographer.postFrameCallback(callback)
-        onDispose {
-            running = false
-            choreographer.removeFrameCallback(callback)
-        }
-    }
-
-    val socLabel = remember {
-        val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.orEmpty().trim() else ""
-        if (soc.isNotBlank() && soc != Build.UNKNOWN) soc else Build.MODEL.orEmpty().ifBlank { "Android" }
-    }
-
-    LaunchedEffect(config.enabled, config.refreshIntervalMs, config.fpsTargetMode, config.pinnedAppPackage, daemonConnected) {
+    LaunchedEffect(windowId, taskId, pkg, config.enabled, config.refreshIntervalMs, status.connected) {
         if (!config.enabled) return@LaunchedEffect
         val maxHistory = 36
         val fpsHist = ArrayDeque<Float>(maxHistory)
@@ -208,10 +181,9 @@ internal fun rememberPerformanceHudSnapshot(
         while (true) {
             val intervalMs = config.refreshIntervalMs.toLong().coerceIn(400L, 3000L)
             val next = withContext(Dispatchers.IO) {
-                val daemonRaw = if (daemonConnected) BridgeClient.fetchDeviceTelemetryJson() else ""
+                val daemonRaw = if (status.connected) BridgeClient.fetchDeviceTelemetryJson() else ""
                 val daemon = PerformanceHudParser.parseDaemonJson(daemonRaw)
 
-                // Local fallback for CPU total when daemon offline
                 var cpuPct = daemon.cpuPct
                 if (cpuPct < 0) {
                     val line = runCatching { File("/proc/stat").useLines { it.firstOrNull() } }.getOrNull()
@@ -229,7 +201,6 @@ internal fun rememberPerformanceHudSnapshot(
                     }
                 }
 
-                // Memory (prefer daemon /proc/meminfo, fallback ActivityManager)
                 var ramTotal = if (daemon.ramTotalKb > 0L) daemon.ramTotalKb * 1024L else -1L
                 var ramFree = if (daemon.ramAvailKb >= 0L) daemon.ramAvailKb * 1024L else -1L
                 if (ramTotal <= 0L) {
@@ -243,16 +214,15 @@ internal fun rememberPerformanceHudSnapshot(
                 }
                 val ramUsed = if (ramTotal > 0L && ramFree >= 0L) (ramTotal - ramFree).coerceAtLeast(0L) else -1L
 
-                // Battery & Power
                 val batIntent = runCatching {
                     ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 }.getOrNull()
                 val level = batIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = batIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
                 val batPct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else -1
-                val status = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    status == BatteryManager.BATTERY_STATUS_FULL
+                val statusBattery = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val charging = statusBattery == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    statusBattery == BatteryManager.BATTERY_STATUS_FULL
                 val voltageMv = batIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
                 val rawCurrent = runCatching {
                     (ctx.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
@@ -271,63 +241,44 @@ internal fun rememberPerformanceHudSnapshot(
                     else -> Float.NaN
                 }
 
-                // Resolve FPS target (Specific App -> Focused Window -> Compositor)
-                val nowNs = SystemClock.elapsedRealtimeNanos()
-                val visible = scene.visibleWindows.filter { it.isLive && !it.isMinimized }
-                val targetWin = when (config.fpsTargetMode) {
-                    FpsTargetMode.COMPOSITOR -> null
-                    FpsTargetMode.FOCUSED_WINDOW -> visible.firstOrNull { it.focused } ?: visible.lastOrNull()
-                    FpsTargetMode.SPECIFIC_APP -> {
-                        val pkg = config.pinnedAppPackage
-                        if (pkg.isNotBlank()) visible.firstOrNull { it.pkg == pkg } else null
-                    }
-                }
-                val fpsStats = if (targetWin != null) {
-                    WindowFpsTracker.sampleWindow(targetWin.windowId, nowNs)
-                } else if (config.fpsTargetMode == FpsTargetMode.SPECIFIC_APP && config.pinnedAppPackage.isNotBlank()) {
-                    FpsSampleStats(fps = 0f, hasRecentFrames = false)
+                // Producer-side FPS from the daemon, not the host TextureView draw loop.
+                val fpsPayload = if (status.connected && taskId > 0) {
+                    PerformanceHudParser.parseWindowFpsJson(
+                        BridgeClient.fetchWindowFpsJson(taskId, pkg)
+                    )
                 } else {
-                    WindowFpsTracker.sampleCompositor(nowNs)
+                    WindowFpsPayload()
                 }
-
-                val targetLabel = when {
-                    targetWin != null -> targetWin.title.ifBlank { targetWin.pkg.substringAfterLast('.') }
-                    config.fpsTargetMode == FpsTargetMode.SPECIFIC_APP && config.pinnedAppPackage.isNotBlank() ->
-                        "${config.pinnedAppLabel.ifBlank { config.pinnedAppPackage.substringAfterLast('.') }} (Idle)"
-                    else -> "Compositor"
-                }
+                val fps = fpsPayload.fps
+                val frameMs = fpsPayload.frameTimeMs
 
                 if (fpsHist.size >= maxHistory) fpsHist.removeFirst()
-                fpsHist.addLast(fpsStats.fps)
+                fpsHist.addLast(fps)
                 if (ftHist.size >= maxHistory) ftHist.removeFirst()
-                ftHist.addLast(fpsStats.frameTimeMs)
+                ftHist.addLast(frameMs)
 
-                val resLabel = if (targetWin != null) {
-                    "${targetWin.contentWidth}x${targetWin.contentHeight}"
-                } else {
-                    "${canvasW}x${canvasH}"
-                }
-                val modeStr = if (isExternalMonitor) "External" else "Composited"
-                val scaleStr = String.format(Locale.US, "%.1fx %s", densityScale, modeStr)
+                val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.orEmpty().trim() else ""
+                val deviceTitle = if (soc.isNotBlank() && soc != Build.UNKNOWN) soc else Build.MODEL.orEmpty().ifBlank { "Android" }
+                val density = ctx.resources.displayMetrics.density
+                val modeLabel = String.format(Locale.US, "%.1fx Window", density)
+                val positiveFps = fpsHist.filter { it > 0f }
 
                 PerformanceHudSnapshot(
-                    deviceTitle = socLabel,
-                    resolutionLabel = resLabel,
-                    modeLabel = scaleStr,
-                    refreshHz = refreshHz,
-                    fpsTargetLabel = targetLabel,
-                    fpsHookedWindow = targetWin != null,
-                    fps = fpsStats.fps,
-                    minFps = fpsStats.minFps,
-                    maxFps = fpsStats.maxFps,
-                    frameTimeMs = fpsStats.frameTimeMs,
+                    deviceTitle = deviceTitle,
+                    resolutionLabel = "${windowWidth}x${windowHeight}",
+                    modeLabel = modeLabel,
+                    refreshHz = if (status.targetFps > 0) status.targetFps else 60,
+                    windowLabel = windowLabel,
+                    fps = fps,
+                    minFps = positiveFps.minOrNull() ?: 0f,
+                    maxFps = positiveFps.maxOrNull() ?: 0f,
+                    frameTimeMs = frameMs,
                     fpsHistory = fpsHist.toList(),
                     frameTimeHistory = ftHist.toList(),
                     cpuPct = cpuPct,
                     cores = daemon.cores,
                     gpuPct = daemon.gpuPct,
                     gpuFreqMhz = daemon.gpuMhz,
-                    gpuMemBytes = daemon.gpuMemBytes,
                     ramUsedBytes = ramUsed,
                     ramFreeBytes = ramFree,
                     ramTotalBytes = ramTotal,
@@ -338,8 +289,6 @@ internal fun rememberPerformanceHudSnapshot(
                     isCharging = charging,
                     powerWatts = powerWatts,
                     currentMa = currentMa,
-                    ddrMhz = daemon.ddrMhz,
-                    ddrMaxMhz = daemon.ddrMaxMhz,
                 )
             }
             snapshot = next

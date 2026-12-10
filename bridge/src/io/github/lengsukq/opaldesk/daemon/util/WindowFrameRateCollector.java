@@ -1,0 +1,140 @@
+package io.github.lengsukq.opaldesk.daemon.util;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Samples the frame rate a managed app actually produces.
+ *
+ * <p>Counting TextureView updates in the host measures the host's own draw loop, not the
+ * app's render loop, and can report roughly half the real rate. The daemon reads producer-side
+ * data instead: SurfaceFlinger present timestamps first, then {@code gfxinfo} frame counters.
+ */
+public final class WindowFrameRateCollector {
+    private static final long SAMPLE_WINDOW_NS = 1_200_000_000L;
+    private static final int MAX_SAMPLES = 128;
+    private static final long DUMP_TIMEOUT_MS = 1500L;
+
+    private static final class CountSample {
+        final long frames;
+        final long atNs;
+
+        CountSample(long frames, long atNs) {
+            this.frames = frames;
+            this.atNs = atNs;
+        }
+    }
+
+    private final Map<String, CountSample> lastGfxCounts = new HashMap<>();
+
+    public synchronized String collectJson(int taskId, String pkg) {
+        float fps = sampleSurfaceFlinger(taskId, pkg);
+        String source = "surfaceflinger";
+        if (fps <= 0f) {
+            fps = sampleGfxinfo(pkg);
+            source = "gfxinfo";
+        }
+        if (fps <= 0f) source = "none";
+        double roundedFps = Math.round(fps * 10.0) / 10.0;
+        double frameMs = fps > 0f ? Math.round((1000.0 / fps) * 100.0) / 100.0 : -1.0;
+        return String.format(Locale.US,
+                "{\"fps\":%.1f,\"frameMs\":%.2f,\"source\":\"%s\"}", roundedFps, frameMs, source);
+    }
+
+    private static float sampleSurfaceFlinger(int taskId, String pkg) {
+        if (taskId > 0) {
+            float fps = sampleLayer("Task=" + taskId + "#0");
+            if (fps > 0f) return fps;
+        }
+        ShellCommand.Result layers = ShellCommand.runWithTimeout(
+                new String[]{"dumpsys", "SurfaceFlinger", "--list"}, DUMP_TIMEOUT_MS);
+        if (!layers.isSuccess()) return -1f;
+        for (String line : layers.output.split("\\r?\\n")) {
+            String name = line.trim();
+            boolean matches = taskId > 0 && name.startsWith("Task=" + taskId + "#");
+            if (!matches && pkg != null && !pkg.isEmpty() && name.contains(pkg)) matches = true;
+            if (!matches) continue;
+            float fps = sampleLayer(name);
+            if (fps > 0f) return fps;
+        }
+        return -1f;
+    }
+
+    private static float sampleLayer(String layerName) {
+        ShellCommand.Result result = ShellCommand.runWithTimeout(
+                new String[]{"dumpsys", "SurfaceFlinger", "--latency", layerName}, DUMP_TIMEOUT_MS);
+        if (!result.isSuccess()) return -1f;
+        return parseLatency(result.output, System.nanoTime());
+    }
+
+    private float sampleGfxinfo(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return -1f;
+        ShellCommand.Result result = ShellCommand.runWithTimeout(
+                new String[]{"dumpsys", "gfxinfo", pkg}, DUMP_TIMEOUT_MS);
+        if (!result.isSuccess()) return -1f;
+        long frames = parseGfxFrameCount(result.output);
+        if (frames < 0L) return -1f;
+        long now = System.nanoTime();
+        CountSample prev = lastGfxCounts.get(pkg);
+        lastGfxCounts.put(pkg, new CountSample(frames, now));
+        if (prev == null || frames < prev.frames || now <= prev.atNs) return -1f;
+        return normalizeFps(((frames - prev.frames) * 1_000_000_000.0) / (now - prev.atNs));
+    }
+
+    static long parseGfxFrameCount(String raw) {
+        if (raw == null) return -1L;
+        for (String line : raw.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("Total frames rendered:")) continue;
+            try {
+                return Long.parseLong(trimmed.substring("Total frames rendered:".length()).trim());
+            } catch (NumberFormatException ignored) {
+                return -1L;
+            }
+        }
+        return -1L;
+    }
+
+    /** First non-empty line is the refresh period; later rows are desired/present/retired timestamps. */
+    static float parseLatency(String raw, long nowNs) {
+        if (raw == null || raw.trim().isEmpty()) return -1f;
+        long cutoff = nowNs - SAMPLE_WINDOW_NS;
+        long[] presents = new long[MAX_SAMPLES];
+        int count = 0;
+        boolean periodSeen = false;
+        for (String line : raw.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            if (!periodSeen) {
+                periodSeen = true;
+                continue;
+            }
+            String[] parts = trimmed.split("\\s+");
+            if (parts.length < 2) continue;
+            long presentNs = parseLongSafe(parts[1]);
+            if (presentNs <= 0L || presentNs > nowNs || presentNs < cutoff) continue;
+            presents[count++] = presentNs;
+            if (count == presents.length) break;
+        }
+        if (count < 2) return -1f;
+        Arrays.sort(presents, 0, count);
+        long span = presents[count - 1] - presents[0];
+        if (span <= 0L) return -1f;
+        return normalizeFps(((count - 1) * 1_000_000_000.0) / span);
+    }
+
+    private static float normalizeFps(double fps) {
+        if (!Double.isFinite(fps) || fps < 1.0 || fps > 240.0) return -1f;
+        return (float) fps;
+    }
+
+    private static long parseLongSafe(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
+    }
+}

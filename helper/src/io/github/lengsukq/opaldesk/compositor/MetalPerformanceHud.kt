@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.prefs.HudCorner
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudConfig
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs
-import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.ui.OpalText
 import java.util.Locale
 import kotlin.math.abs
@@ -60,17 +59,12 @@ private val MetalSky = Color(0xFF9CDCFE)
 @Composable
 internal fun BoxScope.MetalPerformanceHudOverlay(
     config: PerformanceHudConfig,
-    scene: CompositorScene,
-    daemonConnected: Boolean,
-    canvasW: Int,
-    canvasH: Int,
-    densityVal: Float,
-    refreshHz: Int,
-    isExternalMonitor: Boolean,
-    topInsetDp: Float,
-    bottomInsetDp: Float,
-    leftInsetDp: Float,
-    rightInsetDp: Float,
+    windowId: Int,
+    taskId: Int,
+    pkg: String,
+    windowLabel: String,
+    windowWidth: Int,
+    windowHeight: Int,
     modifier: Modifier = Modifier,
 ) {
     if (!config.enabled) return
@@ -78,13 +72,12 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     val density = LocalDensity.current
     val snap = rememberPerformanceHudSnapshot(
         config = config,
-        scene = scene,
-        daemonConnected = daemonConnected,
-        canvasW = canvasW,
-        canvasH = canvasH,
-        densityScale = densityVal,
-        refreshHz = refreshHz,
-        isExternalMonitor = isExternalMonitor,
+        windowId = windowId,
+        taskId = taskId,
+        pkg = pkg,
+        windowLabel = windowLabel,
+        windowWidth = windowWidth,
+        windowHeight = windowHeight,
     )
 
     val alignment = when (config.corner) {
@@ -124,12 +117,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     Box(
         modifier = modifier
             .align(alignment)
-            .padding(
-                top = (topInsetDp + 10f).dp,
-                bottom = (bottomInsetDp + 10f).dp,
-                start = (leftInsetDp + 10f).dp,
-                end = (rightInsetDp + 10f).dp,
-            )
+            .padding(8.dp)
             .offset {
                 IntOffset(
                     (dragX * density.density).roundToInt(),
@@ -204,7 +192,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OpalText(
-                        text = if (snap.fpsHookedWindow) "FPS (${snap.fpsTargetLabel}):" else "FPS:",
+                        text = if (snap.windowLabel.isBlank()) "FPS:" else "FPS (${snap.windowLabel}):",
                         color = MetalWhite,
                         fontSize = fontSize,
                         fontFamily = FontFamily.Monospace,
@@ -213,7 +201,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OpalText(
-                            text = String.format(Locale.US, "%5.1f", snap.fps),
+                            text = if (snap.fps > 0f) String.format(Locale.US, "%5.1f", snap.fps) else "   —",
                             color = MetalWhite,
                             fontSize = fontSize,
                             fontWeight = FontWeight.Bold,
@@ -256,7 +244,9 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         fontFamily = FontFamily.Monospace,
                     )
                     OpalText(
-                        text = String.format(Locale.US, "%.2f ms  [%s]", snap.frameTimeMs, snap.fpsTargetLabel),
+                        text = if (snap.frameTimeMs > 0f) {
+                            String.format(Locale.US, "%.2f ms  [%s]", snap.frameTimeMs, snap.windowLabel)
+                        } else "— ms  [${snap.windowLabel}]",
                         color = MetalCyan,
                         fontSize = smallFontSize,
                         fontFamily = FontFamily.Monospace,
@@ -318,7 +308,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
             if (config.showGpu) {
                 val gpuPctStr = if (snap.gpuPct >= 0) "${snap.gpuPct}%" else "—"
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
-                val gpuMemStr = PerformanceHudParser.formatBytesCompact(snap.gpuMemBytes)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -331,7 +320,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         fontFamily = FontFamily.Monospace,
                     )
                     OpalText(
-                        text = "[$gpuFreqStr · GMem $gpuMemStr]",
+                        text = "[$gpuFreqStr]",
                         color = MetalGreen,
                         fontSize = smallFontSize,
                         fontFamily = FontFamily.Monospace,
@@ -357,28 +346,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                         text = "[Free $freeStr]",
                         color = MetalGreen,
                         fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-
-            if (config.showDdrSpeed) {
-                val ddrCur = PerformanceHudParser.formatDdrSpeed(snap.ddrMhz)
-                val ddrMax = if (snap.ddrMaxMhz > 0) "Max ${snap.ddrMaxMhz}MHz" else "—"
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OpalText(
-                        text = "DDR:  $ddrCur",
-                        color = MetalSky,
-                        fontSize = fontSize,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OpalText(
-                        text = "[$ddrMax]",
-                        color = MetalMuted,
-                        fontSize = smallFontSize,
                         fontFamily = FontFamily.Monospace,
                     )
                 }

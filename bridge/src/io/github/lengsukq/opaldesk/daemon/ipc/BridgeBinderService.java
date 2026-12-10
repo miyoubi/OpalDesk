@@ -42,6 +42,8 @@ public final class BridgeBinderService extends Binder {
     private final WindowProfileTransactions profiles;
     private final io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector telemetryCollector =
             new io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector();
+    private final io.github.lengsukq.opaldesk.daemon.util.WindowFrameRateCollector windowFrameRateCollector =
+            new io.github.lengsukq.opaldesk.daemon.util.WindowFrameRateCollector();
     private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "OpalBinderHotspot");
         t.setDaemon(true);
@@ -1259,6 +1261,12 @@ public final class BridgeBinderService extends Binder {
             }
             case BridgeProtocol.TX_GET_DEVICE_TELEMETRY: {
                 if (reply != null) reply.writeString(telemetryCollector.collectJson());
+                return true;
+            }
+            case BridgeProtocol.TX_GET_WINDOW_FPS: {
+                int taskId = data != null && data.dataAvail() >= 4 ? data.readInt() : -1;
+                String pkg = data != null && data.dataAvail() > 0 ? data.readString() : "";
+                if (reply != null) reply.writeString(windowFrameRateCollector.collectJson(taskId, pkg));
                 return true;
             }
             case BridgeProtocol.TX_SHUTDOWN: {

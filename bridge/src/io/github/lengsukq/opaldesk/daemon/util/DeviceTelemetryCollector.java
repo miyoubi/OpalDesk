@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * Collects kernel/sysfs hardware telemetry from the shell daemon ({@code uid=2000}) where
- * {@code /proc/stat}, {@code cpufreq}, {@code thermal_zone*}, GPU, and DDR {@code devfreq} nodes
+ * {@code /proc/stat}, {@code cpufreq}, {@code thermal_zone*}, and GPU nodes
  * are readable without root on most Android 11-17 devices.
  */
 public final class DeviceTelemetryCollector {
@@ -57,12 +57,10 @@ public final class DeviceTelemetryCollector {
     public static final class GpuSample {
         public final int usagePct;
         public final int freqMhz;
-        public final long memUsedBytes;
 
-        public GpuSample(int usagePct, int freqMhz, long memUsedBytes) {
+        public GpuSample(int usagePct, int freqMhz) {
             this.usagePct = usagePct;
             this.freqMhz = freqMhz;
-            this.memUsedBytes = memUsedBytes;
         }
     }
 
@@ -116,8 +114,6 @@ public final class DeviceTelemetryCollector {
         MemInfoSample mem = readMemInfo(new File(procRoot, "meminfo"));
         GpuSample gpu = readGpuSample();
         ThermalSample thermal = readThermalSample();
-        int ddrCurMhz = readDdrFreqMhz(false);
-        int ddrMaxMhz = readDdrFreqMhz(true);
 
         StringBuilder sb = new StringBuilder(1024);
         sb.append('{');
@@ -136,14 +132,11 @@ public final class DeviceTelemetryCollector {
         sb.append(']');
         sb.append(",\"gpuPct\":").append(gpu.usagePct);
         sb.append(",\"gpuMhz\":").append(gpu.freqMhz);
-        sb.append(",\"gpuMemBytes\":").append(gpu.memUsedBytes);
         sb.append(",\"ramTotalKb\":").append(mem.totalKb);
         sb.append(",\"ramAvailKb\":").append(mem.availableKb);
         sb.append(",\"cpuTempC\":").append(formatFloatOrNeg(thermal.cpuTempC));
         sb.append(",\"gpuTempC\":").append(formatFloatOrNeg(thermal.gpuTempC));
         sb.append(",\"batTempC\":").append(formatFloatOrNeg(thermal.batteryTempC));
-        sb.append(",\"ddrMhz\":").append(ddrCurMhz);
-        sb.append(",\"ddrMaxMhz\":").append(ddrMaxMhz);
         sb.append('}');
         return sb.toString();
     }
@@ -287,8 +280,7 @@ public final class DeviceTelemetryCollector {
     private GpuSample readGpuSample() {
         int usage = readGpuUsagePct();
         int freqMhz = readGpuFreqMhz();
-        long memBytes = readGpuMemBytes();
-        return new GpuSample(usage, freqMhz, memBytes);
+        return new GpuSample(usage, freqMhz);
     }
 
     private int readGpuUsagePct() {
@@ -352,20 +344,6 @@ public final class DeviceTelemetryCollector {
         return -1;
     }
 
-    private long readGpuMemBytes() {
-        String kgslAlloc = readFirstLine(new File(sysRoot, "class/kgsl/kgsl-3d0/page_alloc"));
-        if (kgslAlloc != null) {
-            long bytes = parseLongSafe(kgslAlloc.trim(), -1L);
-            if (bytes >= 0L) return bytes;
-        }
-        String maliPages = readFirstLine(new File(sysRoot, "class/misc/mali0/device/mem_pool_used_pages"));
-        if (maliPages != null) {
-            long pages = parseLongSafe(maliPages.trim(), -1L);
-            if (pages >= 0L) return pages * 4096L;
-        }
-        return -1L;
-    }
-
     private ThermalSample readThermalSample() {
         float cpuMax = -1f;
         float gpuMax = -1f;
@@ -401,41 +379,6 @@ public final class DeviceTelemetryCollector {
         else if (raw > 200L) c = raw / 10f;
         else c = (float) raw;
         return (c >= 1f && c <= 130f) ? c : -1f;
-    }
-
-    private int readDdrFreqMhz(boolean max) {
-        String node = max ? "max_freq" : "cur_freq";
-        File busDcvs = new File(sysRoot, "devices/system/cpu/bus_dcvs/DDR");
-        int fromBus = scanSubdirsForFreqMhz(busDcvs, node);
-        if (fromBus > 0) return fromBus;
-
-        File devfreqDir = new File(sysRoot, "class/devfreq");
-        File[] nodes = devfreqDir.listFiles();
-        if (nodes == null) return -1;
-        String[] priority = {"ddr", "dram", "emc", "mif", "bimc", "llcc", "memlat", "bwmon"};
-        for (String key : priority) {
-            for (File n : nodes) {
-                String name = n.getName().toLowerCase(Locale.US);
-                if (name.contains(key)) {
-                    String raw = readFirstLine(new File(n, node));
-                    int mhz = normalizeFreqToMhz(parseLongSafe(raw == null ? "" : raw.trim(), -1L));
-                    if (mhz > 0) return mhz;
-                }
-            }
-        }
-        return -1;
-    }
-
-    private int scanSubdirsForFreqMhz(File dir, String node) {
-        File[] children = dir.listFiles();
-        if (children == null) return -1;
-        int best = -1;
-        for (File child : children) {
-            String raw = readFirstLine(new File(child, node));
-            int mhz = normalizeFreqToMhz(parseLongSafe(raw == null ? "" : raw.trim(), -1L));
-            if (mhz > best) best = mhz;
-        }
-        return best;
     }
 
     static int normalizeFreqToMhz(long raw) {

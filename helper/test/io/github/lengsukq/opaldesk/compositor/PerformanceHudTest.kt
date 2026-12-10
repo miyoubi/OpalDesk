@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.compositor
 
-import io.github.lengsukq.opaldesk.prefs.FpsTargetMode
 import io.github.lengsukq.opaldesk.prefs.HudCorner
 import io.github.lengsukq.opaldesk.prefs.HudScale
 import io.github.lengsukq.opaldesk.prefs.PerformanceHudConfig
@@ -22,9 +21,7 @@ class PerformanceHudTest {
             scale = HudScale.LARGE,
             refreshIntervalMs = 500,
             touchPassThrough = true,
-            fpsTargetMode = FpsTargetMode.SPECIFIC_APP,
-            pinnedAppPackage = "com.example.game",
-            pinnedAppLabel = "Example Game",
+            enabledApps = setOf("com.example.game", "com.example.other"),
             showDeviceSpecs = false,
             showFpsAndGraph = true,
             showCpuCores = true,
@@ -32,10 +29,15 @@ class PerformanceHudTest {
             showTemperatures = true,
             showMemory = true,
             showBatteryPower = false,
-            showDdrSpeed = true,
         )
         val decoded = PerformanceHudConfig.fromJsonString(original.toJsonString())
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun configMigratesLegacyPinnedApp() {
+        val legacy = """{"enabled":true,"pinnedPkg":"com.example.game"}"""
+        assertEquals(setOf("com.example.game"), PerformanceHudConfig.fromJsonString(legacy).enabledApps)
     }
 
     @Test
@@ -49,14 +51,11 @@ class PerformanceHudTest {
               ],
               "gpuPct": 62,
               "gpuMhz": 710,
-              "gpuMemBytes": 268435456,
               "ramTotalKb": 12582912,
               "ramAvailKb": 4194304,
               "cpuTempC": 58.4,
               "gpuTempC": 51.2,
-              "batTempC": 36.5,
-              "ddrMhz": 2750,
-              "ddrMaxMhz": 3200
+              "batTempC": 36.5
             }
         """.trimIndent()
         val parsed = PerformanceHudParser.parseDaemonJson(json)
@@ -66,25 +65,16 @@ class PerformanceHudTest {
         assertFalse(parsed.cores[1].online)
         assertEquals(62, parsed.gpuPct)
         assertEquals(710, parsed.gpuMhz)
-        assertEquals(268435456L, parsed.gpuMemBytes)
-        assertEquals(2750, parsed.ddrMhz)
         assertEquals("58.4°C", PerformanceHudParser.formatTemp(parsed.cpuTempC))
         assertEquals("1.80GHz", PerformanceHudParser.formatFreqMhz(1800))
-        assertEquals("256.0MB", PerformanceHudParser.formatBytesCompact(parsed.gpuMemBytes))
     }
 
     @Test
-    fun windowFpsTrackerMeasuresHookedWindowFrames() {
-        WindowFpsTracker.unregisterWindow(99)
-        val baseNs = 10_000_000_000L
-        // 60 frames over 1 second (16.666ms apart)
-        for (i in 0 until 60) {
-            WindowFpsTracker.recordWindowFrame(99, baseNs + i * 16_666_667L)
-        }
-        val stats = WindowFpsTracker.sampleWindow(99, baseNs + 59 * 16_666_667L)
-        assertTrue(stats.hasRecentFrames)
-        assertEquals(60f, stats.fps, 1.5f)
-        assertEquals(16.67f, stats.frameTimeMs, 0.5f)
-        WindowFpsTracker.unregisterWindow(99)
+    fun parseWindowFpsJson() {
+        val payload = PerformanceHudParser.parseWindowFpsJson(
+            """{"fps":58.7,"frameMs":17.04,"source":"gfxinfo"}"""
+        )
+        assertEquals(58.7f, payload.fps, 0.01f)
+        assertEquals(17.04f, payload.frameTimeMs, 0.01f)
     }
 }
