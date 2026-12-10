@@ -66,7 +66,7 @@ public final class WindowFrameRateCollector {
         ShellCommand.Result result = ShellCommand.runWithTimeout(
                 new String[]{"dumpsys", "SurfaceFlinger", "--latency", layerName}, DUMP_TIMEOUT_MS);
         if (!result.isSuccess()) return -1f;
-        return parseLatency(result.output, System.nanoTime());
+        return parseLatency(result.output);
     }
 
     private float sampleGfxinfo(String pkg) {
@@ -98,9 +98,8 @@ public final class WindowFrameRateCollector {
     }
 
     /** First non-empty line is the refresh period; later rows are desired/present/retired timestamps. */
-    static float parseLatency(String raw, long nowNs) {
+    static float parseLatency(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1f;
-        long cutoff = nowNs - SAMPLE_WINDOW_NS;
         long[] presents = new long[MAX_SAMPLES];
         int count = 0;
         boolean periodSeen = false;
@@ -114,15 +113,26 @@ public final class WindowFrameRateCollector {
             String[] parts = trimmed.split("\\s+");
             if (parts.length < 2) continue;
             long presentNs = parseLongSafe(parts[1]);
-            if (presentNs <= 0L || presentNs > nowNs || presentNs < cutoff) continue;
+            if (presentNs <= 0L) continue;
             presents[count++] = presentNs;
             if (count == presents.length) break;
         }
         if (count < 2) return -1f;
-        Arrays.sort(presents, 0, count);
-        long span = presents[count - 1] - presents[0];
+
+        // SurfaceFlinger timestamps and System.nanoTime() can use different epochs;
+        // filter relative to the newest row instead of the host clock.
+        long newest = presents[0];
+        for (int i = 1; i < count; i++) newest = Math.max(newest, presents[i]);
+        long cutoff = newest - SAMPLE_WINDOW_NS;
+        int recentCount = 0;
+        for (int i = 0; i < count; i++) {
+            if (presents[i] >= cutoff) presents[recentCount++] = presents[i];
+        }
+        if (recentCount < 2) return -1f;
+        Arrays.sort(presents, 0, recentCount);
+        long span = presents[recentCount - 1] - presents[0];
         if (span <= 0L) return -1f;
-        return normalizeFps(((count - 1) * 1_000_000_000.0) / span);
+        return normalizeFps(((recentCount - 1) * 1_000_000_000.0) / span);
     }
 
     private static float normalizeFps(double fps) {
