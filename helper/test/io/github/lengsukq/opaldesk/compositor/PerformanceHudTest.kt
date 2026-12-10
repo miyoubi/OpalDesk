@@ -57,7 +57,8 @@ class PerformanceHudTest {
               "cpuTempC": 58.4,
               "gpuTempC": 51.2,
               "batTempC": 36.5,
-              "ddrTempC": 47.3
+              "ddrTempC": 47.3,
+              "camTempC": 42.1
             }
         """.trimIndent()
         val parsed = PerformanceHudParser.parseDaemonJson(json)
@@ -68,6 +69,7 @@ class PerformanceHudTest {
         assertEquals(62, parsed.gpuPct)
         assertEquals(710, parsed.gpuMhz)
         assertEquals(47.3f, parsed.ddrTempC, 0.01f)
+        assertEquals(42.1f, parsed.camTempC, 0.01f)
         assertEquals("58.4°C", PerformanceHudParser.formatTemp(parsed.cpuTempC))
         assertEquals("58°C", PerformanceHudParser.formatTempCompact(parsed.cpuTempC))
         assertEquals("1.80GHz", PerformanceHudParser.formatFreqMhz(1800))
