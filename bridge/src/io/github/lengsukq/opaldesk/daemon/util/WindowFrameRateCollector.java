@@ -1,7 +1,10 @@
 package io.github.lengsukq.opaldesk.daemon.util;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -44,22 +47,35 @@ public final class WindowFrameRateCollector {
     }
 
     private static float sampleSurfaceFlinger(int taskId, String pkg) {
-        if (taskId > 0) {
-            float fps = sampleLayer("Task=" + taskId + "#0");
-            if (fps > 0f) return fps;
-        }
+        List<String> candidates = new ArrayList<>();
+        if (taskId > 0) candidates.add("Task=" + taskId + "#0");
+
         ShellCommand.Result layers = ShellCommand.runWithTimeout(
                 new String[]{"dumpsys", "SurfaceFlinger", "--list"}, DUMP_TIMEOUT_MS);
-        if (!layers.isSuccess()) return -1f;
-        for (String line : layers.output.split("\\r?\\n")) {
-            String name = line.trim();
-            boolean matches = taskId > 0 && name.startsWith("Task=" + taskId + "#");
-            if (!matches && pkg != null && !pkg.isEmpty() && name.contains(pkg)) matches = true;
-            if (!matches) continue;
-            float fps = sampleLayer(name);
-            if (fps > 0f) return fps;
+        if (layers.isSuccess()) {
+            for (String line : layers.output.split("\\r?\\n")) {
+                String name = line.trim();
+                boolean matches = taskId > 0 && name.startsWith("Task=" + taskId + "#");
+                if (!matches && pkg != null && !pkg.isEmpty() && name.contains(pkg)) matches = true;
+                if (matches) candidates.add(name);
+            }
         }
-        return -1f;
+
+        // Games render into SurfaceView/BLAST layers; other matching layers can hold stale rows.
+        Collections.sort(candidates, (a, b) -> Integer.compare(layerPriority(b), layerPriority(a)));
+        float best = -1f;
+        for (String name : candidates) {
+            float fps = sampleLayer(name);
+            if (fps > best) best = fps;
+        }
+        return best;
+    }
+
+    private static int layerPriority(String name) {
+        if (name.contains("(BLAST)")) return 3;
+        if (name.contains("SurfaceView")) return 2;
+        if (name.startsWith("Task=")) return 1;
+        return 0;
     }
 
     private static float sampleLayer(String layerName) {

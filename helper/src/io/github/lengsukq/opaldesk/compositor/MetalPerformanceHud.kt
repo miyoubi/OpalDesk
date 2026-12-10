@@ -438,7 +438,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 val gpuFreqStr = PerformanceHudParser.formatFreqMhz(snap.gpuFreqMhz)
                 MetalMetricRow(
                     label = "GPU:",
-                    value = "$gpuPctStr [$gpuFreqStr]",
+                    value = if (snap.gpuPct >= 0) "$gpuPctStr [$gpuFreqStr]" else gpuFreqStr,
                     labelColor = MetalGreen,
                     valueColor = MetalGreen,
                     labelWidth = labelWidth,
