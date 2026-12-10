@@ -75,6 +75,11 @@ public class DeviceTelemetryCollectorTest {
         writeText(new File(tz1, "type"), "gpuss-0\n");
         writeText(new File(tz1, "temp"), "49500\n");
 
+        File tz2 = new File(sys, "class/thermal/thermal_zone2");
+        tz2.mkdirs();
+        writeText(new File(tz2, "type"), "ddr-usr\n");
+        writeText(new File(tz2, "temp"), "47100\n");
+
         DeviceTelemetryCollector collector = new DeviceTelemetryCollector(proc, sys);
         String json = collector.collectJson(false);
         assertTrue(json.contains("\"gpuPct\":25"));
@@ -83,6 +88,7 @@ public class DeviceTelemetryCollectorTest {
         assertTrue(json.contains("\"ramAvailKb\":3000000"));
         assertTrue(json.contains("\"cpuTempC\":54.2"));
         assertTrue(json.contains("\"gpuTempC\":49.5"));
+        assertTrue(json.contains("\"ddrTempC\":47.1"));
         assertTrue(json.contains("\"f\":1800"));
     }
 
