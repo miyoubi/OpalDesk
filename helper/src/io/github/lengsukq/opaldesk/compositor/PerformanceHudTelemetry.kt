@@ -165,6 +165,7 @@ internal fun rememberPerformanceHudSnapshot(
     windowLabel: String,
     windowWidth: Int,
     windowHeight: Int,
+    isFullscreen: Boolean,
 ): PerformanceHudSnapshot {
     val ctx = LocalContext.current
     val status by BridgeClient.statusFlow.collectAsState()
@@ -172,7 +173,7 @@ internal fun rememberPerformanceHudSnapshot(
 
     val allowRootRead = config.rootTelemetry ?: status.rootEnhanced
     LaunchedEffect(
-        windowId, taskId, pkg, config.enabled, config.refreshIntervalMs,
+        windowId, taskId, pkg, isFullscreen, config.enabled, config.refreshIntervalMs,
         allowRootRead, status.connected,
     ) {
         if (!config.enabled) return@LaunchedEffect
@@ -266,7 +267,10 @@ internal fun rememberPerformanceHudSnapshot(
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.orEmpty().trim() else ""
                 val deviceTitle = if (soc.isNotBlank() && soc != Build.UNKNOWN) soc else Build.MODEL.orEmpty().ifBlank { "Android" }
                 val density = ctx.resources.displayMetrics.density
-                val modeLabel = String.format(Locale.US, "%.1fx Window", density)
+                val modeLabel = String.format(
+                    Locale.US, "%.1fx %s", density,
+                    if (isFullscreen) "Fullscreen" else "Windowed",
+                )
                 val positiveFps = fpsHist.filter { it > 0f }
 
                 PerformanceHudSnapshot(

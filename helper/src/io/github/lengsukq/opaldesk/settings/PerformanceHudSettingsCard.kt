@@ -82,6 +82,7 @@ internal fun PerformanceHudSettingsGroup(
                 color = OpalPalette.TextSecondary,
             )
             val running = scene.visibleWindows.distinctBy { it.pkg }
+                .sortedWith(compareBy({ !hud.enabledApps.contains(it.pkg) }, { it.title.lowercase() }))
             if (running.isNotEmpty()) {
                 OpalText(
                     text = if (isZh) "运行中窗口" else "Running Windows",
@@ -114,7 +115,7 @@ internal fun PerformanceHudSettingsGroup(
                 val query = appQuery.trim().lowercase()
                 val filteredApps = installedApps
                     .filter { query.isEmpty() || it.label.lowercase().contains(query) || it.pkg.lowercase().contains(query) }
-                    .sortedBy { it.label.lowercase() }
+                    .sortedWith(compareBy({ !hud.enabledApps.contains(it.pkg) }, { it.label.lowercase() }))
                 OpalText(
                     text = if (isZh) "全部应用（已选 ${hud.enabledApps.size}）"
                     else "All apps (${hud.enabledApps.size} selected)",

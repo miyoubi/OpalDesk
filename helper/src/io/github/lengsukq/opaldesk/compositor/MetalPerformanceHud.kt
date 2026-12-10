@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +64,7 @@ private const val HUD_BASE_HEIGHT_DP = 232f
 internal fun hudFitScale(configured: Float, widthDp: Float, heightDp: Float): Float {
     val widthFit = (widthDp - 20f).coerceAtLeast(64f) / HUD_BASE_WIDTH_DP
     val heightFit = (heightDp - 20f).coerceAtLeast(64f) / HUD_BASE_HEIGHT_DP
-    return minOf(configured, widthFit, heightFit).coerceIn(0.55f, 1.18f)
+    return minOf(configured, widthFit, heightFit).coerceIn(0.35f, 1.18f)
 }
 
 internal fun clampHudDrag(offsetDp: Float, freeSpaceDp: Float, positiveAllowed: Boolean): Float =
@@ -81,6 +83,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     windowLabel: String,
     windowWidth: Int,
     windowHeight: Int,
+    isFullscreen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (!config.enabled) return
@@ -94,9 +97,16 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
         windowLabel = windowLabel,
         windowWidth = windowWidth,
         windowHeight = windowHeight,
+        isFullscreen = isFullscreen,
     )
 
-    val alignment = when (config.corner) {
+    // Fullscreen has no title bar, so always anchor to its top edge.
+    val effectiveCorner = when {
+        !isFullscreen -> config.corner
+        config.corner == HudCorner.TOP_LEFT || config.corner == HudCorner.BOTTOM_LEFT -> HudCorner.TOP_LEFT
+        else -> HudCorner.TOP_RIGHT
+    }
+    val alignment = when (effectiveCorner) {
         HudCorner.TOP_LEFT -> Alignment.TopStart
         HudCorner.TOP_RIGHT -> Alignment.TopEnd
         HudCorner.BOTTOM_LEFT -> Alignment.BottomStart
@@ -106,18 +116,41 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     var dragX by remember(config.dragOffsetXdp) { mutableFloatStateOf(config.dragOffsetXdp) }
     var dragY by remember(config.dragOffsetYdp) { mutableFloatStateOf(config.dragOffsetYdp) }
 
+    // A saved offset belongs to the old window/corner. Start each target at the exact corner inset.
+    LaunchedEffect(windowId, effectiveCorner) {
+        if (dragX != 0f || dragY != 0f) {
+            dragX = 0f
+            dragY = 0f
+            PerformanceHudPrefs.update(ctx) { it.copy(dragOffsetXdp = 0f, dragOffsetYdp = 0f) }
+        }
+    }
+
     // Adapt size and drag range to this window instead of the old compositor canvas.
     val contentWidthDp = with(density) { windowWidth.toDp().value }
     val contentHeightDp = with(density) { windowHeight.toDp().value }
     val scale = hudFitScale(config.scale.factor, contentWidthDp, contentHeightDp)
     val hudWidthDp = HUD_BASE_WIDTH_DP * scale
     val hudHeightDp = HUD_BASE_HEIGHT_DP * scale
-    val freeX = (contentWidthDp - hudWidthDp - 16f).coerceAtLeast(0f)
-    val freeY = (contentHeightDp - hudHeightDp - 16f).coerceAtLeast(0f)
-    val dragXPositive = config.corner == HudCorner.TOP_LEFT || config.corner == HudCorner.BOTTOM_LEFT
-    val dragYPositive = config.corner == HudCorner.TOP_LEFT || config.corner == HudCorner.TOP_RIGHT
+    val edgeInsetDp = if (isFullscreen) 4f else 8f
+    val freeX = (contentWidthDp - hudWidthDp - edgeInsetDp * 2f).coerceAtLeast(0f)
+    val freeY = (contentHeightDp - hudHeightDp - edgeInsetDp * 2f).coerceAtLeast(0f)
+    val dragXPositive = effectiveCorner == HudCorner.TOP_LEFT || effectiveCorner == HudCorner.BOTTOM_LEFT
+    val dragYPositive = effectiveCorner == HudCorner.TOP_LEFT || effectiveCorner == HudCorner.TOP_RIGHT
     val effectiveDragX = clampHudDrag(dragX, freeX, dragXPositive)
     val effectiveDragY = clampHudDrag(dragY, freeY, dragYPositive)
+
+    // Normalize offsets saved from larger windows or the old compositor overlay.
+    LaunchedEffect(freeX, freeY, effectiveCorner) {
+        val nextX = clampHudDrag(dragX, freeX, dragXPositive)
+        val nextY = clampHudDrag(dragY, freeY, dragYPositive)
+        if (nextX != dragX || nextY != dragY) {
+            dragX = nextX
+            dragY = nextY
+            PerformanceHudPrefs.update(ctx) {
+                it.copy(dragOffsetXdp = nextX, dragOffsetYdp = nextY)
+            }
+        }
+    }
 
     val widthDp = hudWidthDp.dp
     val fontSize = (10.5f * scale).sp
@@ -127,7 +160,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     val dragModifier = if (config.touchPassThrough) {
         Modifier
     } else {
-        Modifier.pointerInput(config.corner, freeX, freeY) {
+        Modifier.pointerInput(effectiveCorner, freeX, freeY) {
             detectDragGestures(
                 onDragEnd = {
                     val savedX = dragX
@@ -151,7 +184,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     Box(
         modifier = modifier
             .align(alignment)
-            .padding(8.dp)
+            .padding(edgeInsetDp.dp)
             .offset {
                 IntOffset(
                     (effectiveDragX * density.density).roundToInt(),
@@ -159,6 +192,7 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 )
             }
             .width(widthDp)
+            .widthIn(max = (contentWidthDp - edgeInsetDp * 2f).coerceAtLeast(48f).dp)
             .clip(shape)
             .background(MetalBgBase.copy(alpha = config.opacity))
             .border(1.dp, MetalBorder, shape)
