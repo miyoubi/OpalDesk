@@ -55,8 +55,12 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     }
 
     @Override public String fingerprint() { return fingerprint; }
-    // SECURITY | ABSOLUTE_MOUSE | SERVER_CURSOR: the host draws the pointer into video.
-    @Override public int inputFeatureFlags(){return 7;}
+    @Override public int inputFeatureFlags(){
+        // SECURITY | ABSOLUTE_MOUSE | SERVER_CURSOR when the software cursor is drawn.
+        // Root mode cannot bind the system cursor to this VirtualDisplay, so let the client draw it.
+        String mode = OfficialPluginRuntime.moonlightSetting("cursor_mode", "software");
+        return "root".equalsIgnoreCase(mode) ? 3 : 7;
+    }
 
     public synchronized String open() throws Exception {
         if (closing.get() || rtsp!=null) throw new IllegalStateException("Launch unavailable");

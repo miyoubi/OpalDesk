@@ -27,6 +27,8 @@ final class RemoteVideoEncoderConfig {
         LOW_LATENCY_COMPAT,
         LOW_LATENCY_MINIMAL,
         LOW_LATENCY_BASIC,
+        LOW_LATENCY_B_FRAMES,
+        LOW_LATENCY_LATENCY_KEY,
         MINIMAL
     }
 
@@ -232,19 +234,27 @@ final class RemoteVideoEncoderConfig {
             fmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
             fmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
         }
-        boolean fullLatency = tier == ConfigTier.OPTIMAL || tier == ConfigTier.LOW_LATENCY_COMPAT
+        boolean qcomFull = tier == ConfigTier.OPTIMAL || tier == ConfigTier.LOW_LATENCY_COMPAT
                 || tier == ConfigTier.LOW_LATENCY_MINIMAL;
-        boolean anyLatency = fullLatency || tier == ConfigTier.LOW_LATENCY_BASIC;
-        if (fullLatency) {
+        boolean setLowLatency = qcomFull;
+        boolean setLatency = qcomFull || tier == ConfigTier.LOW_LATENCY_BASIC
+                || tier == ConfigTier.LOW_LATENCY_LATENCY_KEY;
+        boolean setBFrames = qcomFull || tier == ConfigTier.LOW_LATENCY_BASIC
+                || tier == ConfigTier.LOW_LATENCY_B_FRAMES;
+        if (qcomFull) {
             fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
             fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, targetFps);
         }
-        if (anyLatency) {
-            if (Build.VERSION.SDK_INT >= 30) fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
-            if (Build.VERSION.SDK_INT >= 26) fmt.setInteger(MediaFormat.KEY_LATENCY, 1);
-            if (Build.VERSION.SDK_INT >= 29) fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+        if (setLowLatency && Build.VERSION.SDK_INT >= 30) {
+            fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
-        if (tier != ConfigTier.MINIMAL && tier != ConfigTier.LOW_LATENCY_BASIC) {
+        if (setLatency && Build.VERSION.SDK_INT >= 26) {
+            fmt.setInteger(MediaFormat.KEY_LATENCY, 1);
+        }
+        if (setBFrames && Build.VERSION.SDK_INT >= 29) {
+            fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+        }
+        if (qcomFull) {
             boolean useCbr = (tier == ConfigTier.LOW_LATENCY_COMPAT
                     || tier == ConfigTier.LOW_LATENCY_MINIMAL)
                     || DisplayGeometryUtil.shouldPreferCbrMode(codecName);

@@ -535,6 +535,9 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
                                 return new EncoderSession(codec, surf, codecId, w, h, dpi, candFps, displayMode, rotation);
                             } catch (Throwable t) {
                                 lastErr = t;
+                                System.err.println("OPALDESK_ENCODER_TIER_FAILED mime=" + mime
+                                        + " codec=" + (codecName != null ? codecName : "default") + " tier=" + tier
+                                        + " err=" + t.getClass().getSimpleName() + ": " + t.getMessage());
                                 if (surf != null) {
                                     try { surf.release(); } catch (RuntimeException e) {
                                         System.err.println("OPALDESK_ENCODER_SURF_CLEANUP_WARN: " + e.getMessage());
