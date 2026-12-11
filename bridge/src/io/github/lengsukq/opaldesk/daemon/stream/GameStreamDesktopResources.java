@@ -238,10 +238,14 @@ public final class GameStreamDesktopResources implements AutoCloseable {
         rootCursorExec.execute(() -> {
             int[] point = pendingRootCursor.getAndSet(null);
             if (point == null || !ownsDisplay()) return;
-            String command = "input -d " + displayId + " mouse motionevent MOVE " + point[0] + " " + point[1];
+            String command = "input mouse -d " + displayId + " motionevent MOVE " + point[0] + " " + point[1];
             ShellCommand.Result result = ShellCommand.runWithTimeout(
                     new String[]{"su", "-c", command}, 750L);
-            if (!result.isSuccess()) System.err.println("OPALDESK_ROOT_CURSOR_FAILED display=" + displayId);
+            String output = result.output == null ? "" : result.output.trim();
+            if (!result.isSuccess() || output.startsWith("Unknown") || output.startsWith("Exception")) {
+                System.err.println("OPALDESK_ROOT_CURSOR_FAILED display=" + displayId
+                        + " " + output.substring(0, Math.min(160, output.length())));
+            }
         });
     }
 
