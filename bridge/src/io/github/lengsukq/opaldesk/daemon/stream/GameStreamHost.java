@@ -10,6 +10,7 @@ import java.io.File;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightControlPlane;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightDiscovery;
@@ -82,7 +83,10 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
     synchronized String bindAddress(){return bind==null?"":bind.getHostAddress();}
     synchronized boolean discovered(){return discovery!=null&&discovery.isRegistered();}
     @Override public boolean active(){return active.get()!=null;}
-    @Override public int codecSupport(){var c=capabilities;return c==null?1:c.codecSupport();}
+    @Override public int codecSupport(){
+        if ("h264".equalsIgnoreCase(OfficialPluginRuntime.moonlightSetting("video_codec", "auto"))) return 1;
+        var c=capabilities;return c==null?1:c.codecSupport();
+    }
     @Override public int hevcPixels(){var c=capabilities;return c==null?0:c.hevcPixels();}
     GameStreamStreamConfig.Limits limits(){var c=capabilities;return c==null?GameStreamStreamConfig.Limits.p0():c.limits();}
     GameStreamDesktopResources.Geometry geometry(){var session=active.get();return session==null?null:session.geometry();}

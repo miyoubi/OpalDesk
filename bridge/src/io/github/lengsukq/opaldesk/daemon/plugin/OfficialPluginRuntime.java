@@ -165,6 +165,24 @@ public final class OfficialPluginRuntime {
         return configStore().read(id, settings(id));
     }
 
+    public static String moonlightSetting(String key, String fallback) {
+        try {
+            String value = settingValues("moonlight").get(key);
+            return value == null ? fallback : value;
+        } catch (Exception unavailable) {
+            return fallback;
+        }
+    }
+
+    public static int moonlightIntSetting(String key, int fallback) {
+        String raw = moonlightSetting(key, "");
+        try {
+            return raw.isEmpty() ? fallback : Integer.parseInt(raw.trim());
+        } catch (NumberFormatException invalid) {
+            return fallback;
+        }
+    }
+
     public static final class SettingsSnapshot {
         public final io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings schema;
         public final java.util.Map<String, String> values;

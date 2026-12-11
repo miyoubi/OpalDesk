@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 
 import android.content.Context;
 import io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer;
@@ -83,7 +84,9 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     @Override public synchronized boolean prepare(GameStreamStreamConfig config) throws Exception {
         if(closing.get()||video!=null||config==null||!capabilities.supports(config)
                 ||(config.encryptionFlags&7)!=7||!config.encryptedAudio)return false;
-        video=new GameStreamVideoSender(videoChannel,new GameStreamVideoPacketizer(config.packetSize,20,config.minFecPackets),
+        int fec = OfficialPluginRuntime.moonlightIntSetting("video_fec_percent", 20);
+        if (fec < 0 || fec > 40) fec = 20;
+        video=new GameStreamVideoSender(videoChannel,new GameStreamVideoPacketizer(config.packetSize,fec,config.minFecPackets),
                 desktop::requestIdr,this::fail,new GameStreamVideoCipher(key));
         video.setOversizeRecovery(desktop::reduceBitrate);
         video.setPacingFps(config.fps);

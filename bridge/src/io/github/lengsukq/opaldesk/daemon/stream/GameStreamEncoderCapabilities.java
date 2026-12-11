@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.daemon.stream;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamStreamConfig;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -51,7 +52,11 @@ public final class GameStreamEncoderCapabilities {
         return supports(config.codec==0?avc:hevc,config.width,config.height,config.fps);
     }
     public GameStreamStreamConfig.Limits limits(){
-        return new GameStreamStreamConfig.Limits(maxW,maxH,maxFps,80_000,maxHevcPixels>0);
+        String codec = OfficialPluginRuntime.moonlightSetting("video_codec", "auto");
+        boolean hevc = maxHevcPixels > 0 && !"h264".equalsIgnoreCase(codec);
+        int bitrate = OfficialPluginRuntime.moonlightIntSetting("max_bitrate_kbps", 80_000);
+        if (bitrate < 500 || bitrate > 100_000) bitrate = 80_000;
+        return new GameStreamStreamConfig.Limits(maxW,maxH,maxFps,bitrate,hevc);
     }
     int codecSupport(){return 1|(maxHevcPixels>0?0x100:0);}
     int hevcPixels(){return maxHevcPixels;}
