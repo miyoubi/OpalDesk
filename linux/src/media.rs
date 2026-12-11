@@ -86,7 +86,10 @@ impl VideoPipeline {
             let mut mapped = buffer.get_mut().unwrap().map_writable()?;
             mapped.copy_from_slice(data);
         }
-        self.appsrc.emit_by_name::<()>("push-buffer", &[&buffer]);
+        let result: gst::FlowReturn = self.appsrc.emit_by_name("push-buffer", &[&buffer]);
+        if result != gst::FlowReturn::Ok {
+            bail!("appsrc push-buffer failed: {:?}", result);
+        }
         Ok(())
     }
 
@@ -122,12 +125,24 @@ impl AudioPipeline {
             .property("is-live", true)
             .property("caps", caps.build())
             .build()?;
-        let parse = gst::ElementFactory::make("aacparse").build()?;
-        let decode = gst::ElementFactory::make("avdec_aac").build()?;
+        let decode = gst::ElementFactory::make("decodebin").build()?;
         let convert = gst::ElementFactory::make("audioconvert").build()?;
         let sink = gst::ElementFactory::make("autoaudiosink").build()?;
-        pipeline.add_many(&[&appsrc, &parse, &decode, &convert, &sink])?;
-        gst::Element::link_many(&[&appsrc, &parse, &decode, &convert, &sink])?;
+        pipeline.add_many(&[&appsrc, &decode, &convert, &sink])?;
+        gst::Element::link_many(&[&appsrc, &decode])?;
+        gst::Element::link_many(&[&convert, &sink])?;
+        decode.connect_pad_added(move |_, pad| {
+            let caps = match pad.current_caps() {
+                Some(c) => c,
+                None => return,
+            };
+            if !caps.to_string().starts_with("audio/") {
+                return;
+            }
+            if let Some(sink_pad) = convert.static_pad("sink") {
+                let _ = pad.link(&sink_pad);
+            }
+        });
         pipeline.set_state(gst::State::Playing)?;
         Ok(Self { pipeline, appsrc })
     }
@@ -138,7 +153,10 @@ impl AudioPipeline {
             let mut mapped = buffer.get_mut().unwrap().map_writable()?;
             mapped.copy_from_slice(data);
         }
-        self.appsrc.emit_by_name::<()>("push-buffer", &[&buffer]);
+        let result: gst::FlowReturn = self.appsrc.emit_by_name("push-buffer", &[&buffer]);
+        if result != gst::FlowReturn::Ok {
+            bail!("appsrc push-buffer failed: {:?}", result);
+        }
         Ok(())
     }
 }
