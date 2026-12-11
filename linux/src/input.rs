@@ -103,6 +103,67 @@ impl InputEncoder {
     }
 }
 
+pub fn android_keycode_egui(key: egui::Key) -> i32 {
+    use egui::Key;
+    match key {
+        Key::Escape => 111,
+        Key::Backspace => 67,
+        Key::Tab => 61,
+        Key::Enter => 66,
+        Key::Space => 62,
+        Key::ArrowLeft => 21,
+        Key::ArrowRight => 22,
+        Key::ArrowUp => 19,
+        Key::ArrowDown => 20,
+        Key::Home => 122,
+        Key::End => 123,
+        Key::PageUp => 92,
+        Key::PageDown => 93,
+        Key::Delete => 112,
+        Key::Insert => 124,
+        Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6
+        | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11 | Key::F12 =>
+            131 + (key as i32 - Key::F1 as i32),
+        Key::Num0 => 7,
+        Key::Num1 => 8,
+        Key::Num2 => 9,
+        Key::Num3 => 10,
+        Key::Num4 => 11,
+        Key::Num5 => 12,
+        Key::Num6 => 13,
+        Key::Num7 => 14,
+        Key::Num8 => 15,
+        Key::Num9 => 16,
+        Key::A => 29,
+        Key::B => 30,
+        Key::C => 31,
+        Key::D => 32,
+        Key::E => 33,
+        Key::F => 34,
+        Key::G => 35,
+        Key::H => 36,
+        Key::I => 37,
+        Key::J => 38,
+        Key::K => 39,
+        Key::L => 40,
+        Key::M => 41,
+        Key::N => 42,
+        Key::O => 43,
+        Key::P => 44,
+        Key::Q => 45,
+        Key::R => 46,
+        Key::S => 47,
+        Key::T => 48,
+        Key::U => 49,
+        Key::V => 50,
+        Key::W => 51,
+        Key::X => 52,
+        Key::Y => 53,
+        Key::Z => 54,
+        _ => 0,
+    }
+}
+
 pub fn android_keycode(key: KeyCode) -> i32 {
     use KeyCode::*;
     match key {

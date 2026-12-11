@@ -1,33 +1,21 @@
-//! GStreamer video and audio pipelines fed from OPD1 frames.
+//! GStreamer pipelines: OPD1 video frames -> RGBA buffers for the GUI, AAC -> audio device.
 
 use anyhow::{bail, Context, Result};
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use gstreamer_video::prelude::VideoOverlayExtManual;
-use gstreamer_video as gst_video;
 
 pub const CODEC_H264: u8 = 1;
 pub const CODEC_HEVC: u8 = 2;
 pub const AUDIO_AAC_LC: u8 = 1;
 
-fn handle_usize(handle: raw_window_handle::RawWindowHandle) -> usize {
-    use raw_window_handle::RawWindowHandle;
-    match handle {
-        RawWindowHandle::Wayland(h) => h.surface.as_ptr() as usize,
-        RawWindowHandle::Xlib(h) => h.window as usize,
-        RawWindowHandle::Xcb(h) => h.window.get() as usize,
-        RawWindowHandle::Win32(h) => h.hwnd.get() as usize,
-        _ => 0,
-    }
-}
-
 pub struct VideoPipeline {
     pipeline: gst::Pipeline,
     appsrc: gst::Element,
+    appsink: gstreamer_app::AppSink,
 }
 
 impl VideoPipeline {
-    pub fn new(codec: u8, width: u32, height: u32, window: Option<raw_window_handle::RawWindowHandle>) -> Result<Self> {
+    pub fn new(codec: u8, width: u32, height: u32) -> Result<Self> {
         gst::init()?;
         let pipeline = gst::Pipeline::new();
         let caps_name = match codec {
@@ -35,7 +23,7 @@ impl VideoPipeline {
             CODEC_HEVC => "video/x-h265",
             other => bail!("unsupported video codec: {}", other),
         };
-        let caps = gst::Caps::builder(caps_name)
+        let src_caps = gst::Caps::builder(caps_name)
             .field("stream-format", "byte-stream")
             .field("alignment", "au")
             .field("width", width)
@@ -45,18 +33,24 @@ impl VideoPipeline {
             .property("name", "opalcast-appsrc")
             .property("is-live", true)
             .property("do-timestamp", true)
-            .property("caps", caps)
+            .property("caps", src_caps)
             .build()?;
-
-        let parser_name = if codec == CODEC_H264 { "h264parse" } else { "h265parse" };
-        let parser = gst::ElementFactory::make(parser_name).build()?;
         let decoder = gst::ElementFactory::make("decodebin").build()?;
         let convert = gst::ElementFactory::make("videoconvert").build()?;
-        let sink = gst::ElementFactory::make("autovideosink").build()?;
+        let sink_caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").build();
+        let sink_element = gst::ElementFactory::make("appsink")
+            .property("caps", sink_caps)
+            .property("sync", false)
+            .property("max-buffers", 2i32)
+            .property("drop", true)
+            .build()?;
+        let appsink = sink_element.clone().dynamic_cast::<gstreamer_app::AppSink>()
+            .ok()
+            .context("appsink")?;
 
-        pipeline.add_many(&[&appsrc, &parser, &decoder, &convert, &sink])?;
-        gst::Element::link_many(&[&appsrc, &parser, &decoder])?;
-        gst::Element::link_many(&[&convert, &sink])?;
+        pipeline.add_many(&[&appsrc, &decoder, &convert, &sink_element])?;
+        gst::Element::link_many(&[&appsrc, &decoder])?;
+        gst::Element::link_many(&[&convert, &sink_element])?;
         decoder.connect_pad_added(move |_, pad| {
             let caps = match pad.current_caps() {
                 Some(c) => c,
@@ -69,15 +63,8 @@ impl VideoPipeline {
                 let _ = pad.link(&sink_pad);
             }
         });
-
-        if let Some(handle) = window.map(handle_usize).filter(|h| *h != 0) {
-            if let Ok(overlay) = sink.dynamic_cast::<gst_video::VideoOverlay>() {
-                unsafe { overlay.set_window_handle(handle) };
-            }
-        }
-
         pipeline.set_state(gst::State::Playing)?;
-        Ok(Self { pipeline, appsrc })
+        Ok(Self { pipeline, appsrc, appsink })
     }
 
     pub fn push(&self, data: &[u8]) -> Result<()> {
@@ -93,8 +80,16 @@ impl VideoPipeline {
         Ok(())
     }
 
-    pub fn request_keyframe(&self) {
-        let _ = self.appsrc.emit_by_name::<bool>("force-key-unit", &[&0i32]);
+    /// Latest decoded RGBA frame, replacing older buffered frames.
+    pub fn pull_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {
+        let sample = self.appsink.try_pull_sample(gst::ClockTime::from_seconds(0))?;
+        let caps = sample.caps()?;
+        let structure = caps.structure(0)?;
+        let width = structure.get::<i32>("width").ok()? as u32;
+        let height = structure.get::<i32>("height").ok()? as u32;
+        let buffer = sample.buffer()?;
+        let map = buffer.map_readable().ok()?;
+        Some((width, height, map.as_slice().to_vec()))
     }
 }
 

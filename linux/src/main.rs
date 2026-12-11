@@ -7,37 +7,29 @@ mod uplink;
 
 use anyhow::Result;
 use clap::Parser;
+use eframe::egui;
 use features::FeatureState;
-use input::{android_keycode, InputEncoder, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_TERTIARY};
-use media::{AudioPipeline, VideoPipeline, AUDIO_AAC_LC};
+use input::{android_keycode_egui, InputEncoder, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_TERTIARY};
+use media::{AudioPipeline, VideoPipeline};
 use net::Session;
 use protocol::{
-    Frame, Hello, AUTH_RESULT, AUDIO_CONFIG, AUDIO_FRAME, PING, PONG, RESIZE_CONFIG, VIDEO_CONFIG,
-    VIDEO_FRAME,
+    Frame, Hello, AUDIO_CONFIG, AUDIO_FRAME, PING, PONG, VIDEO_CONFIG, VIDEO_FRAME,
 };
-use raw_window_handle::HasRawWindowHandle;
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::time::timeout;
-use tracing::info;
-use winit::event::{ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::PhysicalKey;
-use winit::window::{Window, WindowAttributes};
 
 #[derive(Parser, Debug)]
 #[command(name = "opalcast-linux")]
 struct Args {
-    #[arg(long)]
+    #[arg(long, default_value = "192.168.1.244")]
     host: String,
     #[arg(long, default_value_t = protocol::DEFAULT_PORT)]
     port: u16,
-    #[arg(long)]
-    pin: Option<String>,
-    #[arg(long)]
-    token: Option<String>,
+    #[arg(long, default_value = "")]
+    pin: String,
+    #[arg(long, default_value = "")]
+    token: String,
     #[arg(long, default_value_t = 1280)]
     width: u32,
     #[arg(long, default_value_t = 720)]
@@ -50,189 +42,330 @@ struct Args {
     codec: String,
 }
 
+struct App {
+    runtime: Runtime,
+    host: String,
+    port: u16,
+    pin: String,
+    token: String,
+    width: u32,
+    height: u32,
+    dpi: u32,
+    fps: u32,
+    codec: String,
+    session: Option<Session>,
+    video: Option<VideoPipeline>,
+    audio: Option<AudioPipeline>,
+    features: FeatureState,
+    input: InputEncoder,
+    texture: Option<egui::TextureHandle>,
+    remote_size: (u32, u32),
+    status: String,
+    error: Option<String>,
+    clipboard_draft: String,
+    file_op_draft: String,
+    seq: i64,
+    pointer_down: bool,
+    last_pointer: Option<egui::Pos2>,
+}
+
+impl App {
+    fn new(args: Args, runtime: Runtime) -> Self {
+        Self {
+            runtime,
+            host: args.host,
+            port: args.port,
+            pin: args.pin,
+            token: args.token,
+            width: args.width,
+            height: args.height,
+            dpi: args.dpi,
+            fps: args.fps,
+            codec: args.codec,
+            session: None,
+            video: None,
+            audio: None,
+            features: FeatureState::default(),
+            input: InputEncoder::new(args.width, args.height),
+            texture: None,
+            remote_size: (args.width, args.height),
+            status: "Disconnected".into(),
+            error: None,
+            clipboard_draft: String::new(),
+            file_op_draft: r#"{"requestId":1,"op":"list","path":"/sdcard","maxDepth":1}"#.into(),
+            seq: 1,
+            pointer_down: false,
+            last_pointer: None,
+        }
+    }
+
+    fn connect(&mut self) {
+        self.error = None;
+        self.status = "Connecting…".into();
+        let token = if self.token.is_empty() { net::saved_token(&self.host) } else { Some(self.token.clone()) };
+        let pin = if token.is_some() { None } else if self.pin.is_empty() { None } else { Some(self.pin.clone()) };
+        let hello = Hello {
+            protocol_version: 1,
+            client_name: "OpalCast Linux",
+            client_id: "opalcast-linux",
+            preferred_codec: &self.codec,
+            width: self.width,
+            height: self.height,
+            dpi: self.dpi,
+            fps: self.fps,
+            bitrate_kbps: 16000,
+            display_mode: 0,
+            audio_enabled: true,
+            auth_token: token.as_deref(),
+            pin_code: pin.as_deref(),
+            transport_hint: "wifi_tls",
+            client_platform: "linux",
+            session_role: "desktop",
+        };
+        match self.runtime.block_on(net::connect(&self.host, self.port, &hello)) {
+            Ok(session) => {
+                self.status = format!("Connected · {}", session.fingerprint);
+                self.session = Some(session);
+            }
+            Err(err) => {
+                self.status = "Connection failed".into();
+                self.error = Some(format!("{err:#}"));
+            }
+        }
+    }
+
+    fn send(&mut self, frame: Frame) {
+        let Some(session) = self.session.as_mut() else { return };
+        let _ = self.runtime.block_on(net::write_frame(&mut session.stream, &frame));
+    }
+
+    fn drain(&mut self, max_frames: usize) {
+        for _ in 0..max_frames {
+            let Some(session) = self.session.as_mut() else { return };
+            let read = self.runtime.block_on(async {
+                timeout(Duration::from_millis(1), Frame::read(&mut session.stream)).await
+            });
+            let frame = match read {
+                Ok(Ok(frame)) => frame,
+                _ => return,
+            };
+            match frame.ty {
+                VIDEO_CONFIG => {
+                    if frame.payload.len() < 11 { continue; }
+                    let codec = frame.payload[0];
+                    let width = u16::from_be_bytes(frame.payload[1..3].try_into().unwrap()) as u32;
+                    let height = u16::from_be_bytes(frame.payload[3..5].try_into().unwrap()) as u32;
+                    self.remote_size = (width, height);
+                    self.input = InputEncoder::new(width, height);
+                    match VideoPipeline::new(codec, width, height) {
+                        Ok(pipeline) => self.video = Some(pipeline),
+                        Err(err) => self.error = Some(format!("video: {err:#}")),
+                    }
+                }
+                VIDEO_FRAME => {
+                    if let Some(pipeline) = self.video.as_ref() {
+                        if let Err(err) = pipeline.push(&frame.payload) {
+                            tracing::warn!("video push: {err:#}");
+                        }
+                    }
+                }
+                AUDIO_CONFIG => {
+                    if frame.payload.len() < 6 { continue; }
+                    if frame.payload[0] == media::AUDIO_AAC_LC {
+                        let rate = i32::from_be_bytes(frame.payload[1..5].try_into().unwrap());
+                        let channels = frame.payload[5];
+                        if let Ok(pipeline) = AudioPipeline::new(rate, channels, &frame.payload[6..]) {
+                            self.audio = Some(pipeline);
+                        }
+                    }
+                }
+                AUDIO_FRAME => {
+                    if let Some(pipeline) = self.audio.as_ref() {
+                        let _ = pipeline.push(&frame.payload);
+                    }
+                }
+                PING => {
+                    let pong = Frame::new(PONG, 0, frame.timestamp_us, frame.payload).unwrap();
+                    self.send(pong);
+                }
+                _ => {
+                    if let Err(err) = self.features.accept(frame.ty, frame.flags, &frame.payload) {
+                        tracing::warn!("feature frame 0x{:02x}: {err:#}", frame.ty);
+                    }
+                }
+            }
+        }
+    }
+
+    fn update_texture(&mut self, ctx: &egui::Context) {
+        let Some(video) = self.video.as_ref() else { return };
+        let Some((w, h, rgba)) = video.pull_rgba() else { return };
+        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
+        let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+        match self.texture.as_mut() {
+            Some(texture) => texture.set(image, egui::TextureOptions::NEAREST),
+            None => {
+                self.texture = Some(ctx.load_texture("opalcast-video", image, egui::TextureOptions::NEAREST));
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain(12);
+        self.update_texture(ctx);
+
+        let key_events: Vec<_> = ctx.input(|i| i.events.clone());
+        for event in key_events {
+            if let egui::Event::Key { key, pressed, repeat, .. } = event {
+                let code = android_keycode_egui(key);
+                if code == 0 { continue; }
+                let frame = self.input.key(if pressed { 0 } else { 1 }, code, repeat as i32).unwrap();
+                self.send(frame);
+            }
+        }
+
+        egui::TopBottomPanel::top("opalcast-toolbar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Host");
+                ui.text_edit_singleline(&mut self.host);
+                ui.label("PIN");
+                ui.text_edit_singleline(&mut self.pin);
+                if ui.button("Connect").clicked() { self.connect(); }
+                ui.separator();
+                ui.label(&self.status);
+                if ui.button("Home").clicked() {
+                    let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
+                }
+                if ui.button("Back").clicked() {
+                    let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
+                }
+                if ui.button("Recents").clicked() {
+                    let frame = InputEncoder::system(3, 0).unwrap(); self.send(frame);
+                }
+                if ui.button("IDR").clicked() {
+                    if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                }
+                if ui.button("Disconnect").clicked() {
+                    let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
+                    self.session = None; self.video = None; self.audio = None;
+                    self.status = "Disconnected".into();
+                }
+            });
+            if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+        });
+
+        egui::SidePanel::right("opalcast-features").min_width(250.0).show(ctx, |ui| {
+            ui.heading("Device");
+            if let Some(device) = &self.features.device {
+                ui.label(format!("{} · {}×{} @ {} {}", device.device_name, device.width, device.height, device.fps, device.device_name));
+            } else { ui.label("No device state"); }
+            ui.separator();
+            ui.heading("Apps");
+            for app in self.features.apps.iter().take(40) {
+                ui.label(format!("{} — {}", app.label, app.pkg));
+            }
+            if self.features.apps.is_empty() { ui.label("No app list"); }
+            if ui.button("Refresh apps").clicked() {
+                if let Ok(frame) = uplink::list_apps() { self.send(frame); }
+            }
+            ui.separator();
+            ui.heading("Clipboard");
+            ui.text_edit_multiline(&mut self.clipboard_draft);
+            if ui.button("Send text").clicked() {
+                if let Ok(frame) = uplink::text(0, self.seq, &self.clipboard_draft, false) {
+                    self.send(frame); self.seq += 1;
+                }
+            }
+            if let Some(text) = &self.features.clipboard_text {
+                ui.label(format!("Host clipboard: {text}"));
+            }
+            ui.separator();
+            ui.heading("Files");
+            ui.text_edit_singleline(&mut self.file_op_draft);
+            if ui.button("Send file op").clicked() {
+                if let Ok(value) = serde_json::from_str(&self.file_op_draft) {
+                    if let Ok(frame) = uplink::file_op_request(&value) { self.send(frame); }
+                }
+            }
+            if let Some(response) = &self.features.last_file_response {
+                ui.label(format!("{}: {}", response.op, if response.ok { "ok" } else { &response.error }));
+                for entry in response.entries.iter().take(20) { ui.label(format!("{} {}", entry.name, entry.path)); }
+            }
+            ui.separator();
+            ui.heading("Media");
+            if let Some(media) = &self.features.media {
+                ui.label(format!("{} — {}", media.title, media.artist));
+            }
+            ui.heading("Notifications");
+            for item in self.features.notifications.iter().take(20) {
+                ui.label(item.to_string());
+            }
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if let Some(texture) = self.texture.clone() {
+                let available = ui.available_size();
+                let (rw, rh) = self.remote_size;
+                let scale = (available.x / rw as f32).min(available.y / rh as f32);
+                let size = egui::vec2(rw as f32 * scale, rh as f32 * scale);
+                let response = ui.add(
+                    egui::Image::from_texture((texture.id(), texture.size_vec2()))
+                        .fit_to_exact_size(size)
+                        .sense(egui::Sense::click_and_drag()),
+                );
+                let pointer = ui.input(|i| i.pointer.hover_pos());
+                if response.rect.contains(pointer.unwrap_or_default()) {
+                    if let Some(pos) = pointer {
+                        let x = (pos.x - response.rect.min.x) * rw as f32 / response.rect.width().max(1.0);
+                        let y = (pos.y - response.rect.min.y) * rh as f32 / response.rect.height().max(1.0);
+                        if self.last_pointer != Some(pos) {
+                            if let Ok(frame) = self.input.move_abs(x, y) { self.send(frame); }
+                            self.last_pointer = Some(pos);
+                        }
+                        let down = ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+                        if down != self.pointer_down {
+                            if let Ok(frame) = self.input.button(x, y, BUTTON_PRIMARY, down) { self.send(frame); }
+                            self.pointer_down = down;
+                        }
+                        let scroll = ui.input(|i| i.smooth_scroll_delta + i.raw_scroll_delta);
+                        if scroll != egui::Vec2::ZERO {
+                            if let Ok(frame) = self.input.scroll(x, y, scroll.x / 48.0, -scroll.y / 48.0) {
+                                self.send(frame);
+                            }
+                        }
+                    }
+                } else if self.pointer_down {
+                    self.pointer_down = false;
+                }
+            } else {
+                ui.centered_and_justified(|ui| {
+                    ui.heading("OpalCast Linux");
+                    ui.label("Connect to an OpalDesk host to mirror its desktop here.");
+                });
+            }
+        });
+    }
+}
+
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     let args = Args::parse();
-
-    let token = args.token.clone().or_else(|| net::saved_token(&args.host));
-    let mut hello = Hello {
-        protocol_version: 1,
-        client_name: "OpalCast Linux",
-        client_id: "opalcast-linux",
-        preferred_codec: &args.codec,
-        width: args.width,
-        height: args.height,
-        dpi: args.dpi,
-        fps: args.fps,
-        bitrate_kbps: 16000,
-        display_mode: 0,
-        audio_enabled: true,
-        auth_token: token.as_deref(),
-        pin_code: args.pin.as_deref(),
-        transport_hint: "wifi_tls",
-        client_platform: "linux",
-        session_role: "desktop",
-    };
-    if token.is_some() {
-        hello.pin_code = None;
-    }
-
     let runtime = Runtime::new()?;
-    let session = runtime.block_on(net::connect(&args.host, args.port, &hello))?;
-    info!("connected to {} fingerprint={}", args.host, session.fingerprint);
 
-    let event_loop = EventLoop::new()?;
-
-    let session = Rc::new(RefCell::new(Some(session)));
-    let video = Rc::new(RefCell::new(None::<VideoPipeline>));
-    let audio = Rc::new(RefCell::new(None::<AudioPipeline>));
-    let features = Rc::new(RefCell::new(FeatureState::default()));
-    let input = Rc::new(RefCell::new(InputEncoder::new(args.width, args.height)));
-    let mut cursor = (0.0f32, 0.0f32);
-    let mut window: Option<Rc<Window>> = None;
-
-    event_loop.run(move |event, eloop: &ActiveEventLoop| {
-        eloop.set_control_flow(ControlFlow::Poll);
-        if window.is_none() {
-            let attrs = WindowAttributes::default().with_title("OpalCast");
-            window = Some(Rc::new(eloop.create_window(attrs).expect("create Wayland window")));
-        }
-        let window = window.as_ref().unwrap();
-        match event {
-            Event::WindowEvent { window_id, event } if window_id == window.id() => match event {
-                WindowEvent::CloseRequested => {
-                    let frame = InputEncoder::system(8, 0).unwrap();
-                    send(&runtime, &session, frame);
-                    eloop.exit();
-                }
-                WindowEvent::CursorMoved { position, .. } => {
-                    cursor = (position.x as f32, position.y as f32);
-                    if let Ok(frame) = input.borrow_mut().move_abs(cursor.0, cursor.1) {
-                        send(&runtime, &session, frame);
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. } => {
-                    let mask = match button {
-                        MouseButton::Left => BUTTON_PRIMARY,
-                        MouseButton::Right => BUTTON_SECONDARY,
-                        MouseButton::Middle => BUTTON_TERTIARY,
-                        _ => 0,
-                    };
-                    if mask == 0 { return; }
-                    let down = state == ElementState::Pressed;
-                    if let Ok(frame) = input.borrow_mut().button(cursor.0, cursor.1, mask, down) {
-                        send(&runtime, &session, frame);
-                    }
-                }
-                WindowEvent::MouseWheel { delta, .. } => {
-                    let (h, v) = match delta {
-                        MouseScrollDelta::LineDelta(x, y) => (x, -y),
-                        MouseScrollDelta::PixelDelta(p) => (p.x as f32 / 48.0, -p.y as f32 / 48.0),
-                    };
-                    if let Ok(frame) = input.borrow_mut().scroll(cursor.0, cursor.1, h, v) {
-                        send(&runtime, &session, frame);
-                    }
-                }
-                WindowEvent::KeyboardInput { event: KeyEvent { physical_key: PhysicalKey::Code(code), state, repeat, .. }, .. } => {
-                    let keycode = android_keycode(code);
-                    if keycode == 0 { return; }
-                    let action = if state == ElementState::Pressed { 0 } else { 1 };
-                    if let Ok(frame) = input.borrow().key(action, keycode, repeat as i32) {
-                        send(&runtime, &session, frame);
-                    }
-                }
-                _ => {}
-            },
-            Event::AboutToWait => {
-                drain_frames(&runtime, &session, &video, &audio, &features, &input, &window);
-            }
-            _ => {}
-        }
-    })?;
-
-    Ok(())
-}
-
-fn send(runtime: &Runtime, session: &Rc<RefCell<Option<Session>>>, frame: Frame) {
-    runtime.block_on(async {
-        if let Some(active) = session.borrow_mut().as_mut() {
-            let _ = net::write_frame(&mut active.stream, &frame).await;
-        }
-    });
-}
-
-fn drain_frames(
-    runtime: &Runtime,
-    session: &Rc<RefCell<Option<Session>>>,
-    video: &Rc<RefCell<Option<VideoPipeline>>>,
-    audio: &Rc<RefCell<Option<AudioPipeline>>>,
-    features: &Rc<RefCell<FeatureState>>,
-    input: &Rc<RefCell<InputEncoder>>,
-    window: &Rc<Window>,
-) {
-    loop {
-        let mut guard = session.borrow_mut();
-        let active = match guard.as_mut() {
-            Some(s) => s,
-            None => return,
-        };
-        let read = runtime.block_on(async {
-            timeout(Duration::from_millis(2), Frame::read(&mut active.stream)).await
-        });
-        let frame = match read {
-            Ok(Ok(f)) => f,
-            _ => return,
-        };
-        drop(guard);
-
-        match frame.ty {
-            VIDEO_CONFIG => {
-                if frame.payload.len() < 11 { continue; }
-                let codec = frame.payload[0];
-                let width = u16::from_be_bytes(frame.payload[1..3].try_into().unwrap()) as u32;
-                let height = u16::from_be_bytes(frame.payload[3..5].try_into().unwrap()) as u32;
-                let handle = window.raw_window_handle().expect("window handle");
-                match VideoPipeline::new(codec, width, height, Some(handle)) {
-                    Ok(pipeline) => *video.borrow_mut() = Some(pipeline),
-                    Err(err) => tracing::error!("video pipeline: {:#}", err),
-                }
-                *input.borrow_mut() = InputEncoder::new(width, height);
-                tracing::info!("video config {}x{} codec={}", width, height, codec);
-            }
-            VIDEO_FRAME => {
-                if let Some(pipeline) = video.borrow().as_ref() {
-                    if let Err(err) = pipeline.push(&frame.payload) {
-                        tracing::warn!("video push: {:#}", err);
-                    }
-                }
-            }
-            AUDIO_CONFIG => {
-                if frame.payload.len() < 6 { continue; }
-                if frame.payload[0] != AUDIO_AAC_LC { continue; }
-                let rate = i32::from_be_bytes(frame.payload[1..5].try_into().unwrap());
-                let channels = frame.payload[5];
-                match AudioPipeline::new(rate, channels, &frame.payload[6..]) {
-                    Ok(pipeline) => *audio.borrow_mut() = Some(pipeline),
-                    Err(err) => tracing::error!("audio pipeline: {:#}", err),
-                }
-            }
-            AUDIO_FRAME => {
-                if let Some(pipeline) = audio.borrow().as_ref() {
-                    let _ = pipeline.push(&frame.payload);
-                }
-            }
-            PING => {
-                let pong = Frame::new(PONG, 0, frame.timestamp_us, frame.payload).unwrap();
-                send(runtime, session, pong);
-            }
-            AUTH_RESULT | RESIZE_CONFIG => {}
-            ty => {
-                if let Err(err) = features.borrow_mut().accept(ty, frame.flags, &frame.payload) {
-                    tracing::warn!("feature frame 0x{:02x}: {:#}", ty, err);
-                }
-            }
-        }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("OpalCast Linux")
+            .with_inner_size([1280.0, 800.0]),
+        ..Default::default()
+    };
+    if let Err(err) = eframe::run_native("OpalCast Linux", options, Box::new(move |_cc| {
+        Ok(Box::new(App::new(args, runtime)))
+    })) {
+        eprintln!("OPALCAST_LINUX_GUI: {err}");
     }
+    Ok(())
 }

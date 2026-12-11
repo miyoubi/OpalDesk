@@ -8,8 +8,11 @@ license = "MIT"
 [dependencies]
 anyhow = "1"
 bytes = "1"
+eframe = "0.30"
+egui = "0.30"
 clap = { version = "4", features = ["derive"] }
 gstreamer = "0.23"
+gstreamer-app = "0.23"
 gstreamer-video = "0.23"
 raw-window-handle = "0.6"
 native-tls = "0.2"
