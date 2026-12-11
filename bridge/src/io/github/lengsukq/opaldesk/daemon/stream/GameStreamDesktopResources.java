@@ -162,6 +162,10 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 if (!matchesDisplayGeometry()) return false;
             }
             geometry = new Geometry(displayId,width,height,sink.getDpi(),requested.fps);
+            if ("root".equalsIgnoreCase(
+                    OfficialPluginRuntime.moonlightSetting("cursor_mode", "software"))) {
+                cursorReporter.get().report(0f, 0f, false);
+            }
             if (!handler.launchMoonlightDesktopHost(displayId, desktopToken) || !sink.isActive()) return false;
             System.out.println("OPALDESK_GAMESTREAM_GEOMETRY_READY displayId=" + displayId
                     + " " + width + "x" + height + " dpi=" + sink.getDpi() + " fps=" + requested.fps);
