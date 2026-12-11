@@ -162,8 +162,8 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 if (!matchesDisplayGeometry()) return false;
             }
             geometry = new Geometry(displayId,width,height,sink.getDpi(),requested.fps);
-            if ("root".equalsIgnoreCase(
-                    OfficialPluginRuntime.moonlightSetting("cursor_mode", "software"))) {
+            if (!"software".equalsIgnoreCase(
+                    OfficialPluginRuntime.moonlightSetting("cursor_mode", "client"))) {
                 cursorReporter.get().report(0f, 0f, false);
             }
             if (!handler.launchMoonlightDesktopHost(displayId, desktopToken) || !sink.isActive()) return false;
@@ -211,13 +211,12 @@ public final class GameStreamDesktopResources implements AutoCloseable {
         if (!ownsDisplay() || !Float.isFinite(x) || !Float.isFinite(y)) return;
         x = Math.max(0f, Math.min(width - 1f, x));
         y = Math.max(0f, Math.min(height - 1f, y));
-        if ("root".equalsIgnoreCase(
-                OfficialPluginRuntime.moonlightSetting("cursor_mode", "software"))) {
+        String cursorMode = OfficialPluginRuntime.moonlightSetting("cursor_mode", "client");
+        if (!"software".equalsIgnoreCase(cursorMode)) {
             if (lastCursorVisible) {
                 cursorReporter.get().report(x, y, false);
                 lastCursorVisible = false;
             }
-            // Root cannot bind a system cursor to this VirtualDisplay; client draws it (flag 3).
             return;
         }
         long now = System.nanoTime();

@@ -23,7 +23,8 @@ public final class MoonlightExtensionImpl implements MoonlightExtension {
             new PluginSettings.Option("cursor_mode", PluginSettings.Kind.SELECT,
                 "指针方式", "Cursor mode", "root 使用 Android 系统指针；软件方式绘制到视频中",
                 "root uses the Android system pointer; software draws it into video",
-                "software", java.util.List.of(
+                "client", java.util.List.of(
+                    new PluginSettings.Choice("client", "客户端绘制", "Client"),
                     new PluginSettings.Choice("software", "软件绘制", "Software"),
                     new PluginSettings.Choice("root", "Root 系统指针", "Root system")),0,0,0),
             new PluginSettings.Option("video_codec", PluginSettings.Kind.SELECT,
