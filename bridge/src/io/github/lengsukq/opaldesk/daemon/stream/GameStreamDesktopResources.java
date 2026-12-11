@@ -13,6 +13,11 @@ import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
 import io.github.lengsukq.opaldesk.daemon.sink.RemoteStreamSink;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamSessionGate;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamStreamConfig;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
+import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -62,6 +67,12 @@ public final class GameStreamDesktopResources implements AutoCloseable {
     private float lastCursorX = Float.NaN, lastCursorY = Float.NaN;
     private boolean lastCursorVisible;
     private long lastCursorPushNs;
+    private final ExecutorService rootCursorExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "OpalRootCursor");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicReference<int[]> pendingRootCursor = new AtomicReference<>();
 
     GameStreamDesktopResources(RemoteStreamServer server, AndroidServices services,
             DaemonConfig config, OpalCastStandaloneSessionHandler handler,
@@ -196,16 +207,40 @@ public final class GameStreamDesktopResources implements AutoCloseable {
         if (!ownsDisplay() || !Float.isFinite(x) || !Float.isFinite(y)) return;
         x = Math.max(0f, Math.min(width - 1f, x));
         y = Math.max(0f, Math.min(height - 1f, y));
+        if ("root".equalsIgnoreCase(
+                OfficialPluginRuntime.moonlightSetting("cursor_mode", "software"))) {
+            if (lastCursorVisible) {
+                cursorReporter.get().report(x, y, false);
+                lastCursorVisible = false;
+            }
+            if (visible) reportRootCursor(Math.round(x), Math.round(y));
+            return;
+        }
         long now = System.nanoTime();
         boolean same = visible == lastCursorVisible && !Float.isNaN(lastCursorX)
-                && Math.abs(x - lastCursorX) < 1f && Math.abs(y - lastCursorY) < 1f;
-        if (same || (visible && lastCursorVisible && now - lastCursorPushNs < 16_000_000L)) return;
+                && Math.abs(x - lastCursorX) < 3f && Math.abs(y - lastCursorY) < 3f;
+        // 20 Hz is enough for a pointer and avoids starving the game under CPU load.
+        if (same || (visible && lastCursorVisible && now - lastCursorPushNs < 50_000_000L)) return;
         lastCursorX = x;
         lastCursorY = y;
         lastCursorVisible = visible;
         lastCursorPushNs = now;
         cursorReporter.get().report(x, y, visible);
     }
+
+    /** Optional root method: inject a real mouse event so Android draws its own pointer. */
+    private void reportRootCursor(int x, int y) {
+        pendingRootCursor.set(new int[]{x, y});
+        rootCursorExec.execute(() -> {
+            int[] point = pendingRootCursor.getAndSet(null);
+            if (point == null || !ownsDisplay()) return;
+            String command = "input -d " + displayId + " mouse motionevent MOVE " + point[0] + " " + point[1];
+            ShellCommand.Result result = ShellCommand.runWithTimeout(
+                    new String[]{"su", "-c", command}, 750L);
+            if (!result.isSuccess()) System.err.println("OPALDESK_ROOT_CURSOR_FAILED display=" + displayId);
+        });
+    }
+
     public synchronized boolean commitText(String text) {
         if(!ownsDisplay()||textCommitter==null)return false;
         var committer=textCommitter.get();
@@ -247,6 +282,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 sink = null;
                 displayId = -1;
                 uniqueId = "";
+                rootCursorExec.shutdownNow();
                 gate.finishDrain(displayLease);
                 config.endGameStreamCanvas(ownerLease);
                 server.releaseGameStreamLease(ownerLease);
