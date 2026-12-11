@@ -193,7 +193,9 @@ public final class GameStreamDesktopResources implements AutoCloseable {
     }
     /** Pushes the pointer to the host cursor so it is composited into the encoded frame. */
     public synchronized void updateCursor(float x, float y, boolean visible) {
-        if (!ownsDisplay()) return;
+        if (!ownsDisplay() || !Float.isFinite(x) || !Float.isFinite(y)) return;
+        x = Math.max(0f, Math.min(width - 1f, x));
+        y = Math.max(0f, Math.min(height - 1f, y));
         long now = System.nanoTime();
         boolean same = visible == lastCursorVisible && !Float.isNaN(lastCursorX)
                 && Math.abs(x - lastCursorX) < 1f && Math.abs(y - lastCursorY) < 1f;

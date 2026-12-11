@@ -674,7 +674,8 @@ class ExternalDesktopActivity : ComponentActivity() {
                     } else {
                         null
                     }
-                    val moonlightCursorPx = moonlightCursor?.let { Offset(it.x, it.y) }
+                    val moonlightCursorPx = moonlightCursor?.takeIf { moonlightDesktop }
+                        ?.let { Offset(it.x, it.y) }
                     val suppressSystemCursor = curExtSession.isRemoteCastDisplay ||
                         directCursor != null ||
                         remoteCursor != null ||
