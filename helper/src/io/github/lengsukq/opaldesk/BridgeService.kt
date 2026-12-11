@@ -662,7 +662,8 @@ class BridgeService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val hasPhysicalExternal = ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive
-        val hasRemoteCast = BridgeClient.remoteStatusFlow.value.connected
+        val remote = BridgeClient.remoteStatusFlow.value
+        val hasRemoteCast = remote.connected || remote.moonlightEnabled || remote.moonlightActive
         OpalLogStore.i(
             "Service",
             "App task swiped from Recents -> reconcile mouse focus (ext=$hasPhysicalExternal, cast=$hasRemoteCast)",
