@@ -255,7 +255,7 @@ internal fun MacVirtualPointerCursor(positionPx: Offset) {
     Canvas(
         modifier = Modifier
             .offset { IntOffset(positionPx.x.roundToInt(), positionPx.y.roundToInt()) }
-            .size(26.dp),
+            .size(18.dp),
     ) {
         val w = size.width
         val h = size.height

@@ -25,6 +25,7 @@ final class RemoteVideoEncoderConfig {
     enum ConfigTier {
         OPTIMAL,
         LOW_LATENCY_COMPAT,
+        LOW_LATENCY_MINIMAL,
         MINIMAL
     }
 
@@ -242,7 +243,8 @@ final class RemoteVideoEncoderConfig {
             if (Build.VERSION.SDK_INT >= 29) {
                 fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
             }
-            boolean useCbr = (tier == ConfigTier.LOW_LATENCY_COMPAT)
+            boolean useCbr = (tier == ConfigTier.LOW_LATENCY_COMPAT
+                    || tier == ConfigTier.LOW_LATENCY_MINIMAL)
                     || DisplayGeometryUtil.shouldPreferCbrMode(codecName);
             fmt.setInteger(
                     MediaFormat.KEY_BITRATE_MODE,

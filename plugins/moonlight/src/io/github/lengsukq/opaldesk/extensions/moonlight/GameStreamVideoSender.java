@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * Only start when the authenticated desktop lease has been prepared.
  */
 public final class GameStreamVideoSender implements RemoteStreamSink.FrameListener, AutoCloseable {
-    private static final int QUEUE_LIMIT = 3;
+    private static final int QUEUE_LIMIT = 2;
     private static final int MAX_FRAME = 2 * 1024 * 1024;
     private static final int MAX_CONFIG = 64 * 1024;
     private final Object lock = new Object();

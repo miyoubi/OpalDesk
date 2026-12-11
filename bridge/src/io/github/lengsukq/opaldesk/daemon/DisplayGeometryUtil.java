@@ -464,11 +464,10 @@ public final class DisplayGeometryUtil {
      * 1Hz to slash static VENC & Wi-Fi radio wakeups (and heat) by 10x.
      */
     public static long resolveRepeatPreviousFrameAfterUs(String clientPlatform, float targetFps) {
-        boolean isAndroidPeer = "android".equalsIgnoreCase(
-                clientPlatform != null ? clientPlatform.trim() : "");
-        return (isAndroidPeer && targetFps > 60.5f)
-                ? AGGRESSIVE_REPEAT_FRAME_AFTER_US
-                : DEFAULT_REPEAT_FRAME_AFTER_US;
+        String platform = clientPlatform == null ? "" : clientPlatform.trim();
+        boolean needsFastRepeat = "moonlight".equalsIgnoreCase(platform)
+                || ("android".equalsIgnoreCase(platform) && targetFps > 60.5f);
+        return needsFastRepeat ? AGGRESSIVE_REPEAT_FRAME_AFTER_US : DEFAULT_REPEAT_FRAME_AFTER_US;
     }
 
     /**
