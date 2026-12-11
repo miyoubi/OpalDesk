@@ -7,13 +7,27 @@ import java.util.Enumeration;
 
 /** LAN-only discovery; failure leaves explicit IP connection available. */
 final class GameStreamLanDiscovery {
+    private static volatile Endpoint lastGood;
+
     static final class Endpoint {
         final Inet4Address address;
         final int prefix;
         Endpoint(Inet4Address address,int prefix){this.address=address;this.prefix=prefix;}
     }
 
-    static Endpoint selectEndpoint() throws Exception {
+    static synchronized Endpoint selectEndpoint() throws Exception {
+        Endpoint found = scan();
+        if (found != null) {
+            lastGood = found;
+            return found;
+        }
+        // Enumeration can miss Wi-Fi briefly during roaming/CPU spikes; reuse a verified address.
+        if (lastGood != null && isLocalLanAddress(lastGood.address, lastGood.prefix)) return lastGood;
+        lastGood = null;
+        return null;
+    }
+
+    private static Endpoint scan() throws Exception {
         Endpoint ethernet=null;
         Enumeration<NetworkInterface> nics=NetworkInterface.getNetworkInterfaces();
         while(nics!=null&&nics.hasMoreElements()){
