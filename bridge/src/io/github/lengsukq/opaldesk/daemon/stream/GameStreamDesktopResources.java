@@ -119,8 +119,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
             sink = new RemoteStreamSink(DisplaySink.SINK_REMOTE_WIFI, listener);
             sink.setMaxBitrateKbps(OpalCastCompositorBridge.resolveMaxBitrateKbpsForSink(DisplaySink.SINK_REMOTE_WIFI));
             // Keep the client's reported FPS at the negotiated rate even when the UI is static.
-            long repeatUs = (long) (1_000_000f / Math.max(1f, requested.fps));
-            sink.setRepeatPreviousFrameAfterUs(Math.max(10_000L, Math.min(100_000L, repeatUs)));
+            sink.setRepeatPreviousFrameAfterUs(16_667L);
             int codecPref = requested.codec == 0 ? RemoteStreamSink.CODEC_PREF_H264 : RemoteStreamSink.CODEC_PREF_AUTO_HEVC;
             Surface surface = sink.startOrReconfigure(width, height, dpi, requested.fps,
                     requested.bitrateKbps, codecPref, OpalCastProtocol.DISPLAY_MODE_DEX, 0);
