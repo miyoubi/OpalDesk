@@ -165,6 +165,10 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
 
     private void run() {
         try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignored) {
+        }
+        try {
             channel.awaitPeer(10000);
             synchronized (lock) {
                 if (closed) return;

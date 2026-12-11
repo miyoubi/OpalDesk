@@ -568,7 +568,7 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
 
     private void drainLoop(EncoderSession s) {
         try {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         } catch (Throwable ignored) {
         }
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();

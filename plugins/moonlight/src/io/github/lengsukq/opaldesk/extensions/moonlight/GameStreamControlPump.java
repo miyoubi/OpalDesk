@@ -36,6 +36,10 @@ public final class GameStreamControlPump implements AutoCloseable {
         worker.start();
     }
     private void run() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignored) {
+        }
         long lastAuthenticated = System.nanoTime();
         boolean connected = false;
         int badMessages = 0;
