@@ -217,7 +217,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 cursorReporter.get().report(x, y, false);
                 lastCursorVisible = false;
             }
-            if (visible) reportRootCursor(Math.round(x), Math.round(y));
+            // Root cannot bind a system cursor to this VirtualDisplay; client draws it (flag 3).
             return;
         }
         long now = System.nanoTime();
