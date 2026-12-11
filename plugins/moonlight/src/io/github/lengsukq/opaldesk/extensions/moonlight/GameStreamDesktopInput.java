@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -27,11 +28,14 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
     private boolean closed;
     private final GameStreamTouchInput touchInput;
     private final GameStreamGamepadInput gamepadInput;
+    private final boolean touchMode;
 
     GameStreamDesktopInput(GameStreamDesktopResources desktop) {
         this.desktop = desktop;
         this.touchInput = new GameStreamTouchInput(desktop);
         this.gamepadInput = new GameStreamGamepadInput(desktop);
+        this.touchMode = "touch".equalsIgnoreCase(
+                OfficialPluginRuntime.moonlightSetting("input_mode", "mouse"));
         x = desktop.width() / 2f;
         y = desktop.height() / 2f;
     }
@@ -49,8 +53,18 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
     private void position(float nx, float ny) {
         x = Math.max(0, Math.min(desktop.width()-1, nx));
         y = Math.max(0, Math.min(desktop.height()-1, ny));
-        motion(buttons == 0 ? MotionEvent.ACTION_HOVER_MOVE : MotionEvent.ACTION_MOVE, 0, 0);
+        if (touchMode) {
+            if (buttons != 0) touch(3, 1f);
+        } else {
+            motion(buttons == 0 ? MotionEvent.ACTION_HOVER_MOVE : MotionEvent.ACTION_MOVE, 0, 0);
+        }
         desktop.updateCursor(x, y, true);
+    }
+
+    private void touch(int event, float pressure) {
+        float nx = x / Math.max(1f, desktop.width() - 1f);
+        float ny = y / Math.max(1f, desktop.height() - 1f);
+        touchInput.touch(event, 1L, nx, ny, pressure, 0.25f, 0.25f, 0);
     }
     @Override public synchronized void relative(int dx, int dy) {
         if (ready()) position(x+dx,y+dy);
@@ -63,6 +77,17 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
     }
     @Override public synchronized void button(int button, boolean down) {
         if (!ready()) return;
+        if (touchMode) {
+            if (button != 1) return;
+            if (down && buttons == 0) {
+                buttons = MotionEvent.BUTTON_PRIMARY;
+                touch(1, 1f);
+            } else if (!down && (buttons & MotionEvent.BUTTON_PRIMARY) != 0) {
+                touch(2, 0f);
+                buttons = 0;
+            }
+            return;
+        }
         int mask;
         switch(button) {
             case 1: mask=MotionEvent.BUTTON_PRIMARY; break;
@@ -186,7 +211,10 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
         touchInput.close();
         gamepadInput.close();
         desktop.updateCursor(x, y, false);
-        if(buttons!=0){buttons=0;motion(MotionEvent.ACTION_CANCEL,0,0);}
+        if(buttons!=0){
+            buttons=0;
+            if(touchMode)touch(4,0f);else motion(MotionEvent.ACTION_CANCEL,0,0);
+        }
         for(int key:heldKeys) desktop.injectKey(KeyEvent.ACTION_UP,key,0,true);
         heldKeys.clear(); repeats.clear(); meta=0;closed=true;
     }

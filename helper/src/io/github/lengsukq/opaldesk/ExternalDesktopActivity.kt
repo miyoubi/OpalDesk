@@ -18,16 +18,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -35,7 +39,9 @@ import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import io.github.lengsukq.opaldesk.compositor.MacVirtualPointerCursor
 import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.DirectExternalTrackpadSink
@@ -616,7 +622,14 @@ class ExternalDesktopActivity : ComponentActivity() {
                     }
                     LaunchedEffect(mouseConfig.nativeSpeed) { BridgeClient.setPointerSpeedAsync(mouseConfig.nativeSpeed) }
                     val remoteCursor by BridgeClient.remoteTrackpadCursorFlow.collectAsState()
-                    val moonlightCursor by BridgeClient.moonlightCursorFlow.collectAsState()
+                    val moonlightDesktop = curExtSession.displayId == currentDisplayId &&
+                        curExtSession.displayName.startsWith("OpalDesk-Moonlight")
+                    var moonlightCursorActive by remember { mutableStateOf(false) }
+                    LaunchedEffect(moonlightDesktop) {
+                        BridgeClient.moonlightCursorFlow.collect {
+                            moonlightCursorActive = moonlightDesktop && it != null
+                        }
+                    }
                     val status by BridgeClient.statusFlow.collectAsState()
                     val imeState by BridgeClient.imeStateFlow.collectAsState()
                     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -657,8 +670,6 @@ class ExternalDesktopActivity : ComponentActivity() {
                         navigationEdgeDp = navPrefs.externalNavigationEdgeDp,
                     )
                     val baseDensity = LocalDensity.current
-                    val moonlightDesktop = curExtSession.displayId == currentDisplayId &&
-                        curExtSession.displayName.startsWith("OpalDesk-Moonlight")
                     val actualBaseDensity = if (moonlightDesktop) {
                         val metrics = android.util.DisplayMetrics()
                         runCatching { displayManager?.getDisplay(currentDisplayId)?.getRealMetrics(metrics) }
@@ -674,12 +685,10 @@ class ExternalDesktopActivity : ComponentActivity() {
                     } else {
                         null
                     }
-                    val moonlightCursorPx = moonlightCursor?.takeIf { moonlightDesktop }
-                        ?.let { Offset(it.x, it.y) }
                     val suppressSystemCursor = curExtSession.isRemoteCastDisplay ||
                         directCursor != null ||
                         remoteCursor != null ||
-                        moonlightCursorPx != null
+                        moonlightCursorActive
                     LaunchedEffect(suppressSystemCursor) {
                         directRootContainer?.syncSystemPointerIcon()
                     }
@@ -713,7 +722,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 imeActive = directImeVisible,
                                 onToggleSoftKeyboard = { imeController.toggleKeyboard(directImeVisible) },
                                 onLocalOverlayNeedsFocusChanged = { directLocalOverlayNeedsFocus = it },
-                                virtualCursorPx = directCursor ?: remoteCursor ?: moonlightCursorPx,
+                                virtualCursorPx = directCursor ?: remoteCursor,
                                 onPickCustomWallpaper = { launchExternalWallpaperPicker() },
                                 onOpenConsole = { openConsoleOnPrimaryDisplay(this@ExternalDesktopActivity) },
                                 onOpenConsoleSection = { tab, section ->
@@ -721,6 +730,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 },
                                 onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
                             )
+                            MoonlightPointerOverlay(enabled = moonlightDesktop)
                             DirectComposingTextPill(
                                 text = directComposingText,
                                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -976,5 +986,16 @@ class ExternalDesktopActivity : ComponentActivity() {
         if (ownsDaemon && BridgeClient.statusFlow.value.hostScreenOff) {
             BridgeClient.setHostScreenPowerAsync(true)
         }
+    }
+}
+
+/** Isolated cursor so 20 Hz pointer updates only recompose this overlay, not the workspace. */
+@Composable
+private fun BoxScope.MoonlightPointerOverlay(enabled: Boolean) {
+    if (!enabled) return
+    val cursor by BridgeClient.moonlightCursorFlow.collectAsState()
+    val point = cursor ?: return
+    Box(modifier = Modifier.fillMaxSize().zIndex(10_080f)) {
+        MacVirtualPointerCursor(positionPx = Offset(point.x, point.y))
     }
 }

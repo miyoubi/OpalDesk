@@ -85,9 +85,31 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
         }
     }
 
-    @Override public synchronized boolean prepare(GameStreamStreamConfig config) throws Exception {
-        if(closing.get()||video!=null||config==null||!capabilities.supports(config)
-                ||(config.encryptionFlags&7)!=7||!config.encryptedAudio)return false;
+    private GameStreamStreamConfig capStream(GameStreamStreamConfig source) {
+        int maxW = OfficialPluginRuntime.moonlightIntSetting("max_width", source.width);
+        int maxFps = OfficialPluginRuntime.moonlightIntSetting("max_fps", source.fps);
+        if (maxW < 640 || maxW > 4096) maxW = source.width;
+        if (maxFps != 30 && maxFps != 60) maxFps = source.fps;
+        int w = Math.min(source.width, maxW);
+        int h = Math.round(source.height * (w / (float) source.width));
+        w = Math.max(320, w & ~1);
+        h = Math.max(240, h & ~1);
+        int fps = Math.min(source.fps, maxFps);
+        if (w == source.width && h == source.height && fps == source.fps) return source;
+        try {
+            GameStreamStreamConfig capped = GameStreamStreamConfig.create(
+                    w, h, fps, source.packetSize, source.bitrateKbps, source.audioPacketMs,
+                    source.codec, source.encryptionFlags, source.encryptedAudio, source.minFecPackets);
+            return capabilities.supports(capped) ? capped : source;
+        } catch (IllegalArgumentException invalid) {
+            return source;
+        }
+    }
+
+    @Override public synchronized boolean prepare(GameStreamStreamConfig requested) throws Exception {
+        if(closing.get()||video!=null||requested==null||!capabilities.supports(requested)
+                ||(requested.encryptionFlags&7)!=7||!requested.encryptedAudio)return false;
+        GameStreamStreamConfig config = capStream(requested);
         int fec = OfficialPluginRuntime.moonlightIntSetting("video_fec_percent", 20);
         if (fec < 0 || fec > 40) fec = 20;
         video=new GameStreamVideoSender(videoChannel,new GameStreamVideoPacketizer(config.packetSize,fec,config.minFecPackets),
