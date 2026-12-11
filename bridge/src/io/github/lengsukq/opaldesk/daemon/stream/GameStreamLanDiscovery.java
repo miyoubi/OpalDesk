@@ -48,6 +48,17 @@ final class GameStreamLanDiscovery {
         return ethernet;
     }
 
+    static boolean isLocalLanAddressWithRetry(Inet4Address addr,int prefix) throws InterruptedException {
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                if (isLocalLanAddress(addr, prefix)) return true;
+            } catch (RuntimeException ignored) {
+            }
+            if (attempt < 3) Thread.sleep(200);
+        }
+        return false;
+    }
+
     static boolean isLocalLanAddress(Inet4Address addr,int prefix){
         try{
             NetworkInterface nic=NetworkInterface.getByInetAddress(addr);

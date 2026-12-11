@@ -62,7 +62,14 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
                 Thread t=new Thread(r,"OpalGameStreamLanWatch");t.setDaemon(true);return t;
             });
             networkWatch.scheduleWithFixedDelay(()->{
-                if(enabled&&!GameStreamLanDiscovery.isLocalLanAddress(address,prefix)) {disable();return;}
+                boolean lanOk;
+                try {
+                    lanOk = GameStreamLanDiscovery.isLocalLanAddressWithRetry(address, prefix);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if(enabled&&!lanOk) {disable();return;}
                 synchronized(this){if(enabled&&discovery!=null)discovery.start();}
             },2,2,java.util.concurrent.TimeUnit.SECONDS);
             return true;
