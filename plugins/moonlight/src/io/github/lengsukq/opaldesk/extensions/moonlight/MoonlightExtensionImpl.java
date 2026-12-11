@@ -14,6 +14,12 @@ public final class MoonlightExtensionImpl implements MoonlightExtension {
             new io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings.Option("streaming",
                 io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings.Kind.HOST_PANEL,
                 "串流与设备配对", "Streaming & pairing", "串流开关、连接状态、PIN 配对及信任设备", "Streaming, connection status, PIN pairing and trusted clients"),
+            new PluginSettings.Option("touch_backend", PluginSettings.Kind.SELECT,
+                "触摸注入方式", "Touch backend", "root 使用系统触摸命令，兼容只接受触摸的应用",
+                "root uses the system touch command for apps that require real touch input",
+                "injected", java.util.List.of(
+                    new PluginSettings.Choice("injected", "直接注入", "Injected"),
+                    new PluginSettings.Choice("root", "Root 触摸", "Root touch")),0,0,0),
             new PluginSettings.Option("input_mode", PluginSettings.Kind.SELECT,
                 "输入方式", "Input mode", "部分应用只响应触摸，不响应鼠标事件",
                 "Some apps only accept touch, not mouse events",

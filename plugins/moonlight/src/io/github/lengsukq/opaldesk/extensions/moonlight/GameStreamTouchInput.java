@@ -3,6 +3,8 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
+import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -102,8 +104,30 @@ final class GameStreamTouchInput implements AutoCloseable {
     private static int androidPenButtons(int buttons){
         return ((buttons&1)!=0?MotionEvent.BUTTON_STYLUS_PRIMARY:0)|((buttons&2)!=0?MotionEvent.BUTTON_STYLUS_SECONDARY:0);
     }
+    private static String actionName(int action) {
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: return "DOWN";
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: return "UP";
+            case MotionEvent.ACTION_CANCEL: return "CANCEL";
+            default: return "MOVE";
+        }
+    }
+
     private boolean emit(java.util.List<Point> points,int action,long down,int source,int buttons){
         if(points.isEmpty())return false;
+        if ("root".equalsIgnoreCase(
+                OfficialPluginRuntime.moonlightSetting("touch_backend", "injected"))) {
+            int displayId = desktop.displayId();
+            if (displayId <= 0) return false;
+            Point p = points.get(0);
+            String command = "input touchscreen -d " + displayId + " motionevent "
+                    + actionName(action) + " " + Math.round(p.coords.x) + " " + Math.round(p.coords.y);
+            ShellCommand.Result result = ShellCommand.runWithTimeout(
+                    new String[]{"su", "-c", command}, 500L);
+            return result.isSuccess();
+        }
         MotionEvent.PointerProperties[] props=new MotionEvent.PointerProperties[points.size()];
         MotionEvent.PointerCoords[] coords=new MotionEvent.PointerCoords[points.size()];
         for(int i=0;i<points.size();i++){
