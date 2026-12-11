@@ -10,7 +10,7 @@ final class GameStreamVideoPacer {
     private int sent;
     GameStreamVideoPacer(int packets,int fps) {
         this.packets=packets;
-        this.windowNs=fps>0&&packets>=16?Math.min(8_000_000L,500_000_000L/fps):0L;
+        this.windowNs=fps>0&&packets>=16?Math.min(2_000_000L,500_000_000L/fps):0L;
     }
     long delayNs(long now) {
         int index=sent++;
