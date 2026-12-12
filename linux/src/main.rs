@@ -108,6 +108,8 @@ struct App {
     pointer_events: u64,
     touch_points: Vec<(i32, f32, f32, f32)>,
     video_rect: egui::Rect,
+    toolbar_rect: egui::Rect,
+    settings_rect: egui::Rect,
     audio_volume: f64,
     audio_muted: bool,
 }
@@ -193,6 +195,8 @@ impl App {
             pointer_events: 0,
             touch_points: Vec::new(),
             video_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+            toolbar_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+            settings_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             audio_volume: 1.0,
             audio_muted: false,
         };
@@ -301,6 +305,10 @@ impl App {
                 self.error = Some(format!("{err:#}"));
             }
         }
+    }
+
+    fn over_controls(&self, pos: egui::Pos2) -> bool {
+        self.toolbar_rect.contains(pos) || (self.show_settings && self.settings_rect.contains(pos))
     }
 
     fn remote_point(&self, pos: egui::Pos2) -> (f32, f32) {
@@ -660,7 +668,6 @@ impl eframe::App for App {
         }
 
         let events: Vec<_> = ctx.input(|i| i.events.clone());
-        let touch_blocked = ctx.is_pointer_over_egui();
         for event in events {
             match event {
                 egui::Event::Key { key, pressed, repeat, .. } => {
@@ -670,12 +677,13 @@ impl eframe::App for App {
                     self.send(frame);
                 }
                 egui::Event::Touch { id, phase, pos, force, .. } if self.touch_mode => {
-                    self.handle_touch(id.0, phase, pos, force, touch_blocked);
+                    let blocked = self.over_controls(pos);
+                    self.handle_touch(id.0, phase, pos, force, blocked);
                 }
                 egui::Event::PointerButton { pos, button, pressed, .. } => {
                     self.pointer_events += 1;
                     if self.pointer_events <= 8 && button == egui::PointerButton::Primary {
-                        eprintln!("OPALCAST_LINUX_POINTER pos=({:.0},{:.0}) pressed={pressed} blocked={touch_blocked}", pos.x, pos.y);
+                        eprintln!("OPALCAST_LINUX_POINTER pos=({:.0},{:.0}) pressed={pressed} blocked={}", pos.x, pos.y, self.over_controls(pos));
                     }
                 }
                 _ => {}
@@ -689,6 +697,7 @@ impl eframe::App for App {
         egui::Area::new(egui::Id::new("opalcast-toolbar"))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
             .show(&ctx, |ui| {
+            let mut toolbar_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO);
             let frame = egui::Frame::new()
                 .fill(egui::Color32::from_black_alpha(225))
                 .inner_margin(egui::Margin::symmetric(12, 6))
@@ -731,7 +740,9 @@ impl eframe::App for App {
                     self.status = "Disconnected".into();
                 }
             });
+            toolbar_rect = ui.min_rect();
             });
+            self.toolbar_rect = toolbar_rect;
         });
 
         if self.show_settings {
@@ -955,6 +966,7 @@ impl eframe::App for App {
                 }
             });
         });
+        self.settings_rect = ui.min_rect();
         });
         }
 
@@ -981,7 +993,7 @@ impl eframe::App for App {
 
             let (rw, rh) = self.remote_size;
             let pointer = ui.input(|i| i.pointer.hover_pos());
-            let over_controls = ctx.is_pointer_over_egui();
+            let over_controls = pointer.map_or(false, |pos| self.over_controls(pos));
             if response.rect.contains(pointer.unwrap_or_default()) && !over_controls {
                 if let Some(pos) = pointer {
                     let x = (pos.x - rect.min.x) * rw as f32 / rect.width().max(1.0);
