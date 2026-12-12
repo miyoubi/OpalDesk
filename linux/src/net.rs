@@ -60,10 +60,10 @@ fn fingerprint(cert_der: &[u8]) -> String {
 pub trait StreamIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> StreamIo for T {}
 
-type Stream = Box<dyn StreamIo>;
+pub type Stream = Box<dyn StreamIo>;
 
 pub struct Session {
-    pub stream: Stream,
+    pub stream: Option<Stream>,
     pub fingerprint: String,
     pub auth: AuthResult,
     pub key: String,
@@ -97,7 +97,7 @@ async fn handshake(
         save_store(&store);
     }
 
-    Ok(Session { stream, fingerprint: fingerprint_value, auth, key, _forward: forward })
+    Ok(Session { stream: Some(stream), fingerprint: fingerprint_value, auth, key, _forward: forward })
 }
 
 pub async fn connect(host: &str, port: u16, hello: &Hello<'_>) -> Result<Session> {

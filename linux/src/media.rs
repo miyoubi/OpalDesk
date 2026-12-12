@@ -12,10 +12,11 @@ pub struct VideoPipeline {
     pipeline: gst::Pipeline,
     appsrc: gst::Element,
     appsink: gstreamer_app::AppSink,
+    csd: Vec<u8>,
 }
 
 impl VideoPipeline {
-    pub fn new(codec: u8, width: u32, height: u32) -> Result<Self> {
+    pub fn new(codec: u8, width: u32, height: u32, csd: &[u8]) -> Result<Self> {
         gst::init()?;
         let pipeline = gst::Pipeline::new();
         let caps_name = match codec {
@@ -35,7 +36,19 @@ impl VideoPipeline {
             .property("do-timestamp", true)
             .property("caps", src_caps)
             .build()?;
-        let decoder = gst::ElementFactory::make("decodebin").build()?;
+        let parser = gst::ElementFactory::make(
+            if codec == CODEC_H264 { "h264parse" } else { "h265parse" },
+        ).build()?;
+        let decoder_name = if codec == CODEC_H264 {
+            if gst::ElementFactory::find("avdec_h264").is_some() { "avdec_h264" } else { "vah264dec" }
+        } else if gst::ElementFactory::find("libde265dec").is_some() {
+            "libde265dec"
+        } else if gst::ElementFactory::find("avdec_h265").is_some() {
+            "avdec_h265"
+        } else {
+            bail!("no HEVC decoder available")
+        };
+        let decoder = gst::ElementFactory::make(decoder_name).build()?;
         let convert = gst::ElementFactory::make("videoconvert").build()?;
         let sink_caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").build();
         let sink_element = gst::ElementFactory::make("appsink")
@@ -48,30 +61,24 @@ impl VideoPipeline {
             .ok()
             .context("appsink")?;
 
-        pipeline.add_many(&[&appsrc, &decoder, &convert, &sink_element])?;
-        gst::Element::link_many(&[&appsrc, &decoder])?;
-        gst::Element::link_many(&[&convert, &sink_element])?;
-        decoder.connect_pad_added(move |_, pad| {
-            let caps = match pad.current_caps() {
-                Some(c) => c,
-                None => return,
-            };
-            if !caps.to_string().starts_with("video/") {
-                return;
-            }
-            if let Some(sink_pad) = convert.static_pad("sink") {
-                let _ = pad.link(&sink_pad);
-            }
-        });
+        pipeline.add_many(&[&appsrc, &parser, &decoder, &convert, &sink_element])?;
+        gst::Element::link_many(&[&appsrc, &parser, &decoder, &convert, &sink_element])?;
         pipeline.set_state(gst::State::Playing)?;
-        Ok(Self { pipeline, appsrc, appsink })
+        Ok(Self { pipeline, appsrc, appsink, csd: csd.to_vec() })
     }
 
-    pub fn push(&self, data: &[u8]) -> Result<()> {
-        let mut buffer = gst::Buffer::with_size(data.len()).context("video buffer")?;
+    pub fn push(&self, data: &[u8], key: bool, inline_config: bool) -> Result<()> {
+        let prefixed = key && !inline_config && !self.csd.is_empty();
+        let total = data.len() + if prefixed { self.csd.len() } else { 0 };
+        let mut buffer = gst::Buffer::with_size(total).context("video buffer")?;
         {
             let mut mapped = buffer.get_mut().unwrap().map_writable()?;
-            mapped.copy_from_slice(data);
+            let mut offset = 0;
+            if prefixed {
+                mapped[..self.csd.len()].copy_from_slice(&self.csd);
+                offset = self.csd.len();
+            }
+            mapped[offset..].copy_from_slice(data);
         }
         let result: gst::FlowReturn = self.appsrc.emit_by_name("push-buffer", &[&buffer]);
         if result != gst::FlowReturn::Ok {
@@ -127,13 +134,6 @@ impl AudioPipeline {
         gst::Element::link_many(&[&appsrc, &decode])?;
         gst::Element::link_many(&[&convert, &sink])?;
         decode.connect_pad_added(move |_, pad| {
-            let caps = match pad.current_caps() {
-                Some(c) => c,
-                None => return,
-            };
-            if !caps.to_string().starts_with("audio/") {
-                return;
-            }
             if let Some(sink_pad) = convert.static_pad("sink") {
                 let _ = pad.link(&sink_pad);
             }

@@ -19,8 +19,9 @@ use protocol::{
     Frame, Hello, AUDIO_CONFIG, AUDIO_FRAME, CLIPBOARD_PUSH, PING, PONG, VIDEO_CONFIG, VIDEO_FRAME,
 };
 use std::time::Duration;
+use tokio::io::WriteHalf;
 use tokio::runtime::Runtime;
-use tokio::time::timeout;
+use tokio::sync::mpsc;
 
 #[derive(Parser, Debug)]
 #[command(name = "opalcast-linux")]
@@ -69,11 +70,15 @@ struct App {
     adb_path: String,
     auto_connect: bool,
     session: Option<Session>,
+    writer: Option<WriteHalf<net::Stream>>,
+    frame_rx: Option<mpsc::UnboundedReceiver<Result<Frame, String>>>,
     video: Option<VideoPipeline>,
     audio: Option<AudioPipeline>,
     features: FeatureState,
     input: InputEncoder,
     texture: Option<egui::TextureHandle>,
+    first_frame_logged: bool,
+    video_frames: u64,
     remote_size: (u32, u32),
     status: String,
     error: Option<String>,
@@ -132,11 +137,15 @@ impl App {
             adb_path: String::new(),
             auto_connect: false,
             session: None,
+            writer: None,
+            frame_rx: None,
             video: None,
             audio: None,
             features: FeatureState::default(),
             input: InputEncoder::new(width, height),
             texture: None,
+            first_frame_logged: false,
+            video_frames: 0,
             remote_size: (width, height),
             status: "Disconnected".into(),
             error: None,
@@ -165,6 +174,8 @@ impl App {
     }
 
     fn connect(&mut self) {
+        eprintln!("OPALCAST_LINUX_CONNECT transport={} host={} serial={} role={}",
+            self.transport, self.host, self.serial, self.role);
         self.error = None;
         self.status = "Connecting…".into();
         let use_usb = self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb");
@@ -203,7 +214,7 @@ impl App {
             self.runtime.block_on(net::connect(&self.host, self.port, &hello))
         };
         match result {
-            Ok(session) => {
+            Ok(mut session) => {
                 self.status = if session.fingerprint.is_empty() {
                     format!("Connected via {hint} · {}", session.key)
                 } else {
@@ -218,12 +229,33 @@ impl App {
                 self.config.serial = self.serial.clone();
                 self.config.adb_path = self.adb_path.clone();
                 config::save(&self.config);
+                eprintln!("OPALCAST_LINUX_AUTH_OK key={}", session.key);
                 self.was_connected = true;
                 self.reconnect_at = None;
                 self.backoff_secs = 2;
+                let (reader, writer) = tokio::io::split(session.stream.take().unwrap());
+                let (tx, rx) = mpsc::unbounded_channel::<Result<Frame, String>>();
+                self.writer = Some(writer);
+                self.frame_rx = Some(rx);
+                self.runtime.spawn(async move {
+                    let mut reader = reader;
+                    loop {
+                        match Frame::read(&mut reader).await {
+                            Ok(frame) => {
+                                if tx.send(Ok(frame)).is_err() { break; }
+                            }
+                            Err(err) => {
+                                eprintln!("OPALCAST_LINUX_READ_FAILED {err:#}");
+                                let _ = tx.send(Err(format!("{err:#}")));
+                                break;
+                            }
+                        }
+                    }
+                });
                 self.session = Some(session);
             }
             Err(err) => {
+                eprintln!("OPALCAST_LINUX_CONNECT_FAILED {err:#}");
                 self.status = "Connection failed".into();
                 self.error = Some(format!("{err:#}"));
             }
@@ -231,25 +263,31 @@ impl App {
     }
 
     fn send(&mut self, frame: Frame) {
-        let Some(session) = self.session.as_mut() else { return };
-        let _ = self.runtime.block_on(net::write_frame(&mut *session.stream, &frame));
+        let Some(writer) = self.writer.as_mut() else { return };
+        let _ = self.runtime.block_on(frame.write(writer));
     }
 
     fn drain(&mut self, max_frames: usize) {
         for _ in 0..max_frames {
-            let Some(session) = self.session.as_mut() else { return };
-            let read = self.runtime.block_on(async {
-                timeout(Duration::from_millis(1), Frame::read(&mut *session.stream)).await
-            });
-            let frame = match read {
+            let Some(rx) = self.frame_rx.as_mut() else { return };
+            let frame = match rx.try_recv() {
                 Ok(Ok(frame)) => frame,
                 Ok(Err(err)) => {
-                    tracing::warn!("stream read failed: {err}");
+                    eprintln!("OPALCAST_LINUX_READ_FAILED {err}");
                     self.session = None;
+                    self.writer = None;
+                    self.frame_rx = None;
                     self.schedule_reconnect();
                     return;
                 }
-                Err(_) => return,
+                Err(mpsc::error::TryRecvError::Empty) => return,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    self.session = None;
+                    self.writer = None;
+                    self.frame_rx = None;
+                    self.schedule_reconnect();
+                    return;
+                }
             };
             match frame.ty {
                 VIDEO_CONFIG => {
@@ -259,14 +297,27 @@ impl App {
                     let height = u16::from_be_bytes(frame.payload[3..5].try_into().unwrap()) as u32;
                     self.remote_size = (width, height);
                     self.input = InputEncoder::new(width, height);
-                    match VideoPipeline::new(codec, width, height) {
-                        Ok(pipeline) => self.video = Some(pipeline),
-                        Err(err) => self.error = Some(format!("video: {err:#}")),
+                    let csd = &frame.payload[11..];
+                    match VideoPipeline::new(codec, width, height, csd) {
+                        Ok(pipeline) => {
+                            eprintln!("OPALCAST_LINUX_VIDEO_CONFIG {}x{} codec={}", width, height, codec);
+                            self.video = Some(pipeline);
+                        }
+                        Err(err) => {
+                            tracing::error!("video pipeline failed: {err:#}");
+                            self.error = Some(format!("video: {err:#}"));
+                        }
                     }
                 }
                 VIDEO_FRAME => {
+                    self.video_frames += 1;
+                    if self.video_frames == 1 || self.video_frames % 120 == 0 {
+                        eprintln!("OPALCAST_LINUX_VIDEO_FRAME n={} bytes={} flags={}", self.video_frames, frame.payload.len(), frame.flags);
+                    }
                     if let Some(pipeline) = self.video.as_ref() {
-                        if let Err(err) = pipeline.push(&frame.payload) {
+                        let key = frame.flags & protocol::FLAG_VIDEO_KEYFRAME != 0;
+                        let inline = frame.flags & protocol::FLAG_VIDEO_CONFIG_INLINE != 0;
+                        if let Err(err) = pipeline.push(&frame.payload, key, inline) {
                             tracing::warn!("video push: {err:#}");
                         }
                     }
@@ -306,6 +357,10 @@ impl App {
         let Some(video) = self.video.as_ref() else { return };
         let Some((w, h, rgba)) = video.pull_rgba() else { return };
         if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
+        if !self.first_frame_logged {
+            eprintln!("OPALCAST_LINUX_FIRST_FRAME {}x{} rgba={}", w, h, rgba.len());
+            self.first_frame_logged = true;
+        }
         let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
         match self.texture.as_mut() {
             Some(texture) => texture.set(image, egui::TextureOptions::NEAREST),
@@ -376,6 +431,8 @@ impl App {
         self.app_package = pkg.to_string();
         self.app_activity = cls.to_string();
         self.session = None;
+        self.writer = None;
+        self.frame_rx = None;
         self.video = None;
         self.audio = None;
         self.status = "Launching standalone app…".into();
@@ -462,7 +519,7 @@ impl eframe::App for App {
                 }
                 if ui.button("Disconnect").clicked() {
                     let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
-                    self.session = None; self.video = None; self.audio = None;
+                    self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.audio = None;
                     self.status = "Disconnected".into();
                 }
             });
