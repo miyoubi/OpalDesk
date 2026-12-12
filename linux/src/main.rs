@@ -1,3 +1,4 @@
+mod adb;
 mod features;
 mod input;
 mod media;
@@ -40,6 +41,14 @@ struct Args {
     fps: u32,
     #[arg(long, default_value = "hevc")]
     codec: String,
+    #[arg(long, default_value = "wifi", help = "wifi or usb (ADB forward)")]
+    transport: String,
+    #[arg(long, default_value = "", help = "ADB device serial")]
+    serial: String,
+    #[arg(long, default_value = "", help = "path to adb binary")]
+    adb: String,
+    #[arg(long, help = "connect automatically using CLI arguments")]
+    connect: bool,
 }
 
 struct App {
@@ -53,6 +62,10 @@ struct App {
     dpi: u32,
     fps: u32,
     codec: String,
+    transport: String,
+    serial: String,
+    adb_path: String,
+    auto_connect: bool,
     session: Option<Session>,
     video: Option<VideoPipeline>,
     audio: Option<AudioPipeline>,
@@ -71,24 +84,31 @@ struct App {
 
 impl App {
     fn new(args: Args, runtime: Runtime) -> Self {
-        Self {
+        let width = args.width;
+        let height = args.height;
+        let auto_connect = args.connect;
+        let mut app = Self {
             runtime,
             host: args.host,
             port: args.port,
             pin: args.pin,
             token: args.token,
-            width: args.width,
-            height: args.height,
+            width,
+            height,
             dpi: args.dpi,
             fps: args.fps,
             codec: args.codec,
+            transport: args.transport,
+            serial: args.serial,
+            adb_path: args.adb,
+            auto_connect,
             session: None,
             video: None,
             audio: None,
             features: FeatureState::default(),
-            input: InputEncoder::new(args.width, args.height),
+            input: InputEncoder::new(width, height),
             texture: None,
-            remote_size: (args.width, args.height),
+            remote_size: (width, height),
             status: "Disconnected".into(),
             error: None,
             clipboard_draft: String::new(),
@@ -96,14 +116,21 @@ impl App {
             seq: 1,
             pointer_down: false,
             last_pointer: None,
+        };
+        if auto_connect {
+            app.connect();
         }
+        app
     }
 
     fn connect(&mut self) {
         self.error = None;
         self.status = "Connecting…".into();
-        let token = if self.token.is_empty() { net::saved_token(&self.host) } else { Some(self.token.clone()) };
+        let use_usb = self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb");
+        let key = if use_usb { format!("adb:{}", self.serial.trim()) } else { self.host.clone() };
+        let token = if self.token.is_empty() { net::saved_token(&key) } else { Some(self.token.clone()) };
         let pin = if token.is_some() { None } else if self.pin.is_empty() { None } else { Some(self.pin.clone()) };
+        let hint = if use_usb { adb::transport_hint(&self.serial) } else { "wifi_tls" };
         let hello = Hello {
             protocol_version: 1,
             client_name: "OpalCast Linux",
@@ -118,13 +145,26 @@ impl App {
             audio_enabled: true,
             auth_token: token.as_deref(),
             pin_code: pin.as_deref(),
-            transport_hint: "wifi_tls",
+            transport_hint: hint,
             client_platform: "linux",
             session_role: "desktop",
         };
-        match self.runtime.block_on(net::connect(&self.host, self.port, &hello)) {
+        let result = if use_usb {
+            self.runtime.block_on(net::connect_adb(
+                if self.adb_path.is_empty() { None } else { Some(&self.adb_path) },
+                &self.serial,
+                &hello,
+            ))
+        } else {
+            self.runtime.block_on(net::connect(&self.host, self.port, &hello))
+        };
+        match result {
             Ok(session) => {
-                self.status = format!("Connected · {}", session.fingerprint);
+                self.status = if session.fingerprint.is_empty() {
+                    format!("Connected via {hint} · {}", session.key)
+                } else {
+                    format!("Connected · {}", session.fingerprint)
+                };
                 self.session = Some(session);
             }
             Err(err) => {
@@ -136,14 +176,14 @@ impl App {
 
     fn send(&mut self, frame: Frame) {
         let Some(session) = self.session.as_mut() else { return };
-        let _ = self.runtime.block_on(net::write_frame(&mut session.stream, &frame));
+        let _ = self.runtime.block_on(net::write_frame(&mut *session.stream, &frame));
     }
 
     fn drain(&mut self, max_frames: usize) {
         for _ in 0..max_frames {
             let Some(session) = self.session.as_mut() else { return };
             let read = self.runtime.block_on(async {
-                timeout(Duration::from_millis(1), Frame::read(&mut session.stream)).await
+                timeout(Duration::from_millis(1), Frame::read(&mut *session.stream)).await
             });
             let frame = match read {
                 Ok(Ok(frame)) => frame,
@@ -232,6 +272,25 @@ impl eframe::App for App {
                 ui.text_edit_singleline(&mut self.host);
                 ui.label("PIN");
                 ui.text_edit_singleline(&mut self.pin);
+                ui.label("Transport");
+                ui.text_edit_singleline(&mut self.transport);
+                if self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb") {
+                    ui.label("Serial");
+                    ui.text_edit_singleline(&mut self.serial);
+                    ui.label("adb");
+                    ui.text_edit_singleline(&mut self.adb_path);
+                    if ui.button("Detect devices").clicked() {
+                        match adb::locate_adb(if self.adb_path.is_empty() { None } else { Some(&self.adb_path) })
+                            .and_then(|adb| adb::list_devices(&adb))
+                        {
+                            Ok(devices) => {
+                                self.status = format!("ADB devices: {}", devices.join(", "));
+                                if devices.len() == 1 { self.serial = devices[0].clone(); }
+                            }
+                            Err(err) => self.error = Some(format!("{err:#}")),
+                        }
+                    }
+                }
                 if ui.button("Connect").clicked() { self.connect(); }
                 ui.separator();
                 ui.label(&self.status);

@@ -1,5 +1,6 @@
-//! TLS connect, first-use certificate pinning, and HELLO/AUTH_RESULT handshake.
+//! TLS/Wi-Fi and ADB/USB transports, TOFU pinning, and HELLO/AUTH_RESULT handshake.
 
+use crate::adb::{self, AdbForward};
 use crate::protocol::{parse_auth_result, AuthResult, Frame, Hello, HELLO, now_us};
 use anyhow::{anyhow, bail, Context, Result};
 use native_tls::TlsConnector;
@@ -56,17 +57,50 @@ fn fingerprint(cert_der: &[u8]) -> String {
     digest.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+pub trait StreamIo: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> StreamIo for T {}
+
+type Stream = Box<dyn StreamIo>;
+
 pub struct Session {
-    pub stream: TlsStream<TcpStream>,
+    pub stream: Stream,
     pub fingerprint: String,
     pub auth: AuthResult,
+    pub key: String,
+    _forward: Option<AdbForward>,
 }
 
-pub async fn connect(
-    host: &str,
-    port: u16,
+async fn handshake(
+    mut stream: Stream,
+    fingerprint_value: String,
+    key: String,
     hello: &Hello<'_>,
+    forward: Option<AdbForward>,
 ) -> Result<Session> {
+    let payload = serde_json::to_vec(hello)?;
+    Frame::new(HELLO, 0, now_us(), payload)?
+        .write(&mut *stream)
+        .await?;
+
+    let auth_frame = timeout(Duration::from_secs(10), Frame::read(&mut *stream))
+        .await
+        .context("AUTH_RESULT timed out")??;
+    let auth = parse_auth_result(&auth_frame)?;
+    if !auth.ok {
+        bail!("authentication rejected: {}", auth.message);
+    }
+
+    if auth.permanent && !auth.auth_token.is_empty() {
+        let mut store = load_store();
+        let record = store.hosts.entry(key.clone()).or_default();
+        record.token = auth.auth_token.clone();
+        save_store(&store);
+    }
+
+    Ok(Session { stream, fingerprint: fingerprint_value, auth, key, _forward: forward })
+}
+
+pub async fn connect(host: &str, port: u16, hello: &Hello<'_>) -> Result<Session> {
     let tcp = timeout(Duration::from_secs(6), TcpStream::connect((host, port)))
         .await
         .context("TCP connect timed out")??;
@@ -77,12 +111,12 @@ pub async fn connect(
         .build()
         .context("TLS connector")?;
     let connector = tokio_native_tls::TlsConnector::from(connector);
-    let mut stream = connector
+    let tls = connector
         .connect(host, tcp)
         .await
         .context("TLS handshake")?;
 
-    let der = stream
+    let der = tls
         .get_ref()
         .peer_certificate()?
         .ok_or_else(|| anyhow!("server certificate missing"))?
@@ -102,27 +136,28 @@ pub async fn connect(
         }
     }
 
-    let payload = serde_json::to_vec(hello)?;
-    Frame::new(HELLO, 0, now_us(), payload)?
-        .write(&mut stream)
-        .await?;
+    let stream: Stream = Box::new(tls);
+    handshake(stream, fp, host.to_string(), hello, None).await
+}
 
-    let auth_frame = timeout(Duration::from_secs(10), Frame::read(&mut stream))
+pub async fn connect_adb(
+    adb_path: Option<&str>,
+    serial: &str,
+    hello: &Hello<'_>,
+) -> Result<Session> {
+    let serial = serial.trim();
+    if serial.is_empty() {
+        bail!("select an ADB device first");
+    }
+    let adb = adb::locate_adb(adb_path)?;
+    let forward = adb::forward(&adb, serial)?;
+    let tcp = timeout(adb::timeout(), TcpStream::connect(("127.0.0.1", forward.port)))
         .await
-        .context("AUTH_RESULT timed out")??;
-    let auth = parse_auth_result(&auth_frame)?;
-    if !auth.ok {
-        bail!("authentication rejected: {}", auth.message);
-    }
-
-    if auth.permanent && !auth.auth_token.is_empty() {
-        if let Some(record) = store.hosts.get_mut(host) {
-            record.token = auth.auth_token.clone();
-            save_store(&store);
-        }
-    }
-
-    Ok(Session { stream, fingerprint: fp, auth })
+        .context("ADB forward connect timed out")??;
+    tcp.set_nodelay(true)?;
+    let stream: Stream = Box::new(tcp);
+    let key = format!("adb:{serial}");
+    handshake(stream, String::new(), key, hello, Some(forward)).await
 }
 
 pub fn remember_token(host: &str, token: &str) {
@@ -136,10 +171,10 @@ pub fn saved_token(host: &str) -> Option<String> {
     load_store().hosts.get(host).map(|r| r.token.clone()).filter(|t| !t.is_empty())
 }
 
-pub async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Frame> {
+pub async fn read_frame<S: AsyncRead + Unpin + ?Sized>(stream: &mut S) -> Result<Frame> {
     Frame::read(stream).await
 }
 
-pub async fn write_frame<S: AsyncWrite + Unpin>(stream: &mut S, frame: &Frame) -> Result<()> {
+pub async fn write_frame<S: AsyncWrite + Unpin + ?Sized>(stream: &mut S, frame: &Frame) -> Result<()> {
     frame.write(stream).await
 }

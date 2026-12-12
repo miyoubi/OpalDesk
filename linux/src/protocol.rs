@@ -66,7 +66,7 @@ impl Frame {
         Ok(Self { ty, flags, timestamp_us, payload })
     }
 
-    pub async fn read<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Self> {
+    pub async fn read<R: AsyncRead + Unpin + ?Sized>(reader: &mut R) -> Result<Self> {
         let mut header = [0u8; HEADER_LEN];
         reader.read_exact(&mut header).await?;
         if &header[0..4] != &MAGIC {
@@ -82,7 +82,7 @@ impl Frame {
         Ok(Self { ty: header[4], flags: header[5], timestamp_us, payload })
     }
 
-    pub async fn write<W: AsyncWrite + Unpin>(&self, writer: &mut W) -> Result<()> {
+    pub async fn write<W: AsyncWrite + Unpin + ?Sized>(&self, writer: &mut W) -> Result<()> {
         if self.payload.len() > MAX_PAYLOAD {
             bail!("payload too large: {}", self.payload.len());
         }
