@@ -13,7 +13,10 @@ use arboard::Clipboard;
 use clap::Parser;
 use eframe::egui;
 use features::FeatureState;
-use input::{android_keycode_egui, InputEncoder, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_TERTIARY};
+use input::{
+    android_keycode_egui, InputEncoder, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_TERTIARY,
+    TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_POINTER_DOWN, TOUCH_POINTER_UP, TOUCH_UP,
+};
 use media::{AudioPipeline, VideoPipeline};
 use net::Session;
 use protocol::{
@@ -65,6 +68,7 @@ struct App {
     height: u32,
     dpi: u32,
     fps: u32,
+    bitrate_kbps: i32,
     codec: String,
     transport: String,
     serial: String,
@@ -98,6 +102,11 @@ struct App {
     seq: i64,
     pointer_down: bool,
     last_pointer: Option<egui::Pos2>,
+    touch_mode: bool,
+    touch_points: Vec<(i32, f32, f32, f32)>,
+    video_rect: egui::Rect,
+    audio_volume: f64,
+    audio_muted: bool,
 }
 
 impl App {
@@ -124,7 +133,7 @@ impl App {
         let auto_connect = args.connect;
         let mut app = Self {
             runtime,
-            config: cfg,
+            config: cfg.clone(),
             strings,
             role,
             app_package,
@@ -141,6 +150,7 @@ impl App {
             height,
             dpi: 0,
             fps: 0,
+            bitrate_kbps: cfg.bitrate_kbps,
             codec: String::new(),
             transport: String::new(),
             serial: String::new(),
@@ -174,6 +184,11 @@ impl App {
             seq: 1,
             pointer_down: false,
             last_pointer: None,
+            touch_mode: true,
+            touch_points: Vec::new(),
+            video_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+            audio_volume: 1.0,
+            audio_muted: false,
         };
         app.host = app.config.host.clone();
         app.port = app.config.port;
@@ -181,6 +196,7 @@ impl App {
         app.token = app.config.token.clone();
         app.dpi = app.config.dpi;
         app.fps = app.config.fps;
+        app.bitrate_kbps = app.config.bitrate_kbps;
         app.codec = app.config.codec.clone();
         app.transport = app.config.transport.clone();
         app.serial = app.config.serial.clone();
@@ -211,7 +227,7 @@ impl App {
             height: self.height,
             dpi: self.dpi,
             fps: self.fps,
-            bitrate_kbps: 16000,
+            bitrate_kbps: self.bitrate_kbps.max(0) as u32,
             display_mode: 0,
             audio_enabled: true,
             auth_token: token.as_deref(),
@@ -281,11 +297,77 @@ impl App {
         }
     }
 
+    fn remote_point(&self, pos: egui::Pos2) -> (f32, f32) {
+        let (rw, rh) = self.remote_size;
+        let x = (pos.x - self.video_rect.min.x) * rw as f32 / self.video_rect.width().max(1.0);
+        let y = (pos.y - self.video_rect.min.y) * rh as f32 / self.video_rect.height().max(1.0);
+        (
+            x.clamp(0.0, rw.saturating_sub(1) as f32),
+            y.clamp(0.0, rh.saturating_sub(1) as f32),
+        )
+    }
+
+    fn handle_touch(
+        &mut self,
+        id: u64,
+        phase: egui::TouchPhase,
+        pos: egui::Pos2,
+        force: Option<f32>,
+        blocked: bool,
+    ) {
+        if blocked {
+            if !self.touch_points.is_empty() {
+                let points = self.touch_points.clone();
+                if let Ok(frame) = InputEncoder::touch(TOUCH_CANCEL, 0, &points) { self.send(frame); }
+                self.touch_points.clear();
+            }
+            return;
+        }
+        let pid = (id & 0x7fff) as i32;
+        let (x, y) = self.remote_point(pos);
+        let pressure = force.unwrap_or(1.0).clamp(0.0, 1.0);
+        let index = self.touch_points.iter().position(|p| p.0 == pid);
+        let (action, action_index) = match phase {
+            egui::TouchPhase::Start => {
+                match index {
+                    Some(i) => self.touch_points[i] = (pid, x, y, pressure),
+                    None => self.touch_points.push((pid, x, y, pressure)),
+                }
+                let i = self.touch_points.iter().position(|p| p.0 == pid).unwrap_or(0);
+                let action = if self.touch_points.len() == 1 { TOUCH_DOWN } else { TOUCH_POINTER_DOWN };
+                (action, i)
+            }
+            egui::TouchPhase::Move => {
+                if let Some(i) = index { self.touch_points[i] = (pid, x, y, pressure); }
+                (TOUCH_MOVE, index.unwrap_or(0))
+            }
+            egui::TouchPhase::End => {
+                let Some(i) = index else { return };
+                let action = if self.touch_points.len() > 1 { TOUCH_POINTER_UP } else { TOUCH_UP };
+                self.send_touch(action, i as u8);
+                self.touch_points.remove(i);
+                return;
+            }
+            egui::TouchPhase::Cancel => {
+                self.send_touch(TOUCH_CANCEL, index.unwrap_or(0) as u8);
+                self.touch_points.clear();
+                return;
+            }
+        };
+        self.send_touch(action, action_index as u8);
+    }
+
+    fn send_touch(&mut self, action: u8, index: u8) {
+        let points = self.touch_points.clone();
+        if let Ok(frame) = InputEncoder::touch(action, index, &points) { self.send(frame); }
+    }
+
     fn apply_resize(&mut self) {
         self.config.width = self.width;
         self.config.height = self.height;
         self.config.dpi = self.dpi;
         self.config.fps = self.fps;
+        self.config.bitrate_kbps = self.bitrate_kbps;
         config::save(&self.config);
         self.input = InputEncoder::new(self.width, self.height);
         self.remote_size = (self.width, self.height);
@@ -294,7 +376,7 @@ impl App {
         let fps_x100 = (self.fps.saturating_mul(100)).min(u16::MAX as u32) as u16;
         if let Ok(frame) = uplink::resize_config(
             width, height, self.dpi.min(u16::MAX as u32) as u16,
-            fps_x100, 16_000, 0, 0,
+            fps_x100, self.bitrate_kbps, 0, 0,
         ) {
             self.send(frame);
         }
@@ -381,14 +463,19 @@ impl App {
                     if frame.payload[0] == media::AUDIO_AAC_LC {
                         let rate = i32::from_be_bytes(frame.payload[1..5].try_into().unwrap());
                         let channels = frame.payload[5];
-                        if let Ok(pipeline) = AudioPipeline::new(rate, channels, &frame.payload[6..]) {
+                        if let Ok(mut pipeline) = AudioPipeline::new(rate, channels, &frame.payload[6..]) {
+                            pipeline.set_muted(self.audio_muted);
+                            pipeline.set_volume(self.audio_volume);
+                            eprintln!("OPALCAST_LINUX_AUDIO_READY {}Hz {}ch", rate, channels);
                             self.audio = Some(pipeline);
                         }
                     }
                 }
                 AUDIO_FRAME => {
-                    if let Some(pipeline) = self.audio.as_ref() {
-                        let _ = pipeline.push(&frame.payload);
+                    if let Some(pipeline) = self.audio.as_mut() {
+                        if let Err(err) = pipeline.push(&frame.payload) {
+                            tracing::warn!("audio push: {err:#}");
+                        }
                     }
                 }
                 PING => {
@@ -562,13 +649,20 @@ impl eframe::App for App {
             self.last_stats = Instant::now();
         }
 
-        let key_events: Vec<_> = ctx.input(|i| i.events.clone());
-        for event in key_events {
-            if let egui::Event::Key { key, pressed, repeat, .. } = event {
-                let code = android_keycode_egui(key);
-                if code == 0 { continue; }
-                let frame = self.input.key(if pressed { 0 } else { 1 }, code, repeat as i32).unwrap();
-                self.send(frame);
+        let events: Vec<_> = ctx.input(|i| i.events.clone());
+        let touch_blocked = ctx.is_pointer_over_egui();
+        for event in events {
+            match event {
+                egui::Event::Key { key, pressed, repeat, .. } => {
+                    let code = android_keycode_egui(key);
+                    if code == 0 { continue; }
+                    let frame = self.input.key(if pressed { 0 } else { 1 }, code, repeat as i32).unwrap();
+                    self.send(frame);
+                }
+                egui::Event::Touch { id, phase, pos, force, .. } if self.touch_mode => {
+                    self.handle_touch(id.0, phase, pos, force, touch_blocked);
+                }
+                _ => {}
             }
         }
 
@@ -577,21 +671,72 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         egui::Area::new(egui::Id::new("opalcast-toolbar"))
-            .anchor(egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
             .show(&ctx, |ui| {
-            egui::Frame::new().fill(egui::Color32::from_black_alpha(200)).inner_margin(8.0).show(ui, |ui| {
+            let frame = egui::Frame::new()
+                .fill(egui::Color32::from_black_alpha(225))
+                .inner_margin(egui::Margin::symmetric(12, 6))
+                .corner_radius(egui::CornerRadius::same(255));
+            frame.show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Host");
-                ui.text_edit_singleline(&mut self.host);
-                ui.label("PIN");
-                ui.text_edit_singleline(&mut self.pin);
-                ui.label("Transport");
-                ui.text_edit_singleline(&mut self.transport);
+                ui.label(egui::RichText::new(if self.session.is_some() { "●" } else { "○" })
+                    .color(if self.session.is_some() { egui::Color32::from_rgb(74, 222, 128) } else { egui::Color32::GRAY }));
+                ui.label(&self.status);
+                ui.separator();
+                if ui.button("‹").clicked() {
+                    let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
+                }
+                if ui.button("⌂").clicked() {
+                    let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
+                }
+                if ui.button("□").clicked() {
+                    let frame = InputEncoder::system(3, 0).unwrap(); self.send(frame);
+                }
+                ui.separator();
+                let mode = if self.touch_mode { "Touch" } else { "Mouse" };
+                if ui.button(mode).clicked() { self.touch_mode = !self.touch_mode; }
+                if ui.button("IDR").clicked() {
+                    if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                }
+                let audio = if self.audio_muted { "Audio off" } else { "Audio" };
+                if ui.button(audio).clicked() {
+                    self.audio_muted = !self.audio_muted;
+                    if let Some(a) = self.audio.as_mut() { a.set_muted(self.audio_muted); }
+                }
+                if ui.button("⛶").clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                }
+                if ui.button(if self.show_settings { "Close" } else { "More" }).clicked() {
+                    self.show_settings = !self.show_settings;
+                }
+                if ui.button("Stop").clicked() {
+                    let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
+                    self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.gpu_video = None; self.audio = None;
+                    self.status = "Disconnected".into();
+                }
+            });
+            });
+        });
+
+        if self.show_settings {
+        egui::Area::new(egui::Id::new("opalcast-features"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 56.0))
+            .show(&ctx, |ui| {
+            let frame = egui::Frame::new()
+                .fill(egui::Color32::from_black_alpha(235))
+                .inner_margin(12.0)
+                .corner_radius(egui::CornerRadius::same(16));
+            frame.show(ui, |ui| {
+            ui.set_max_width(420.0);
+            ui.set_min_width(360.0);
+
+            ui.collapsing("Connection", |ui| {
+                ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
+                ui.horizontal(|ui| { ui.label("PIN"); ui.text_edit_singleline(&mut self.pin); });
+                ui.horizontal(|ui| { ui.label("Transport"); ui.text_edit_singleline(&mut self.transport); });
                 if self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb") {
-                    ui.label("Serial");
-                    ui.text_edit_singleline(&mut self.serial);
-                    ui.label("adb");
-                    ui.text_edit_singleline(&mut self.adb_path);
+                    ui.horizontal(|ui| { ui.label("Serial"); ui.text_edit_singleline(&mut self.serial); });
+                    ui.horizontal(|ui| { ui.label("adb"); ui.text_edit_singleline(&mut self.adb_path); });
                     if ui.button("Detect devices").clicked() {
                         match adb::locate_adb(if self.adb_path.is_empty() { None } else { Some(&self.adb_path) })
                             .and_then(|adb| adb::list_devices(&adb))
@@ -604,38 +749,13 @@ impl eframe::App for App {
                         }
                     }
                 }
-                if ui.button("Connect").clicked() { self.connect(); }
-                ui.separator();
-                ui.label(&self.status);
-                if ui.button("Home").clicked() {
-                    let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
-                }
-                if ui.button("Back").clicked() {
-                    let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
-                }
-                if ui.button("Recents").clicked() {
-                    let frame = InputEncoder::system(3, 0).unwrap(); self.send(frame);
-                }
-                if ui.button("IDR").clicked() {
-                    if let Ok(frame) = uplink::request_idr() { self.send(frame); }
-                }
-                if ui.button("Settings").clicked() { self.show_settings = !self.show_settings; }
-                if ui.button("Disconnect").clicked() {
-                    let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
-                    self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.gpu_video = None; self.audio = None;
-                    self.status = "Disconnected".into();
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("Connect").clicked() { self.connect(); }
+                    if ui.button("IDR").clicked() {
+                        if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                    }
+                });
             });
-            if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
-            });
-        });
-
-        if self.show_settings {
-        egui::Area::new(egui::Id::new("opalcast-features"))
-            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
-            .show(&ctx, |ui| {
-            egui::Frame::new().fill(egui::Color32::from_black_alpha(220)).inner_margin(10.0).show(ui, |ui| {
-            ui.set_max_width(320.0);
 
             ui.heading("Device");
             if let Some(device) = &self.features.device {
@@ -763,21 +883,46 @@ impl eframe::App for App {
                 });
             }
 
-            ui.collapsing("Display", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Width"); ui.add(egui::DragValue::new(&mut self.width).range(320..=3840));
+            ui.collapsing("Audio", |ui| {
+                ui.checkbox(&mut self.config.audio_enabled, "Remote audio");
+                if ui.checkbox(&mut self.audio_muted, "Mute").changed() {
+                    if let Some(a) = self.audio.as_mut() { a.set_muted(self.audio_muted); }
+                }
+                if ui.add(egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).text("Volume")).changed() {
+                    if let Some(a) = self.audio.as_mut() { a.set_volume(self.audio_volume); }
+                }
+            });
+
+            ui.collapsing("Quality & Resolution", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Fit window").clicked() {
+                        self.width = self.remote_size.0; self.height = self.remote_size.1;
+                        self.apply_resize();
+                    }
+                    if ui.button("1080p").clicked() {
+                        self.width = 1920; self.height = 1080; self.fps = 60;
+                        self.apply_resize();
+                    }
+                    if ui.button("2K").clicked() {
+                        self.width = 2560; self.height = 1440; self.fps = 60;
+                        self.apply_resize();
+                    }
+                    if ui.button("720p saver").clicked() {
+                        self.width = 1280; self.height = 720; self.fps = 60;
+                        self.apply_resize();
+                    }
                 });
                 ui.horizontal(|ui| {
+                    ui.label("Width"); ui.add(egui::DragValue::new(&mut self.width).range(320..=3840));
                     ui.label("Height"); ui.add(egui::DragValue::new(&mut self.height).range(240..=2160));
                 });
                 ui.horizontal(|ui| {
                     ui.label("FPS"); ui.add(egui::DragValue::new(&mut self.fps).range(15..=120));
+                    ui.label("DPI"); ui.add(egui::DragValue::new(&mut self.dpi).range(96..=640));
                 });
-                if ui.button("1080p60").clicked() {
-                    self.width = 1920; self.height = 1080; self.fps = 60; self.dpi = 160;
-                    self.apply_resize();
-                }
-                if ui.button("Apply resolution").clicked() { self.apply_resize(); }
+                ui.add(egui::Slider::new(&mut self.bitrate_kbps, 4_000..=100_000).text("Bitrate (kbps)"));
+                ui.checkbox(&mut self.config.hide_cursor, "Hide local cursor");
+                if ui.button("Apply").clicked() { self.apply_resize(); }
                 ui.label(format!("Streaming {}×{} @ {}fps", self.width, self.height, self.fps));
             });
 
@@ -787,7 +932,6 @@ impl eframe::App for App {
                 ui.text_edit_singleline(&mut self.app_activity);
                 ui.text_edit_singleline(&mut self.config.language);
                 ui.checkbox(&mut self.config.auto_reconnect, "Auto reconnect");
-                ui.checkbox(&mut self.config.audio_enabled, "Audio");
                 ui.checkbox(&mut self.config.otp_autocopy, "OTP auto-copy");
                 if ui.button("Save settings").clicked() {
                     self.strings = config::strings(&self.config.language);
@@ -800,6 +944,7 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ui, |ui| {
             let rect = ui.available_rect_before_wrap();
+            self.video_rect = rect;
             let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
             if let Some(gpu) = self.gpu_video.as_ref() {
                 let view = gpu.view_handle();
@@ -821,7 +966,7 @@ impl eframe::App for App {
             let (rw, rh) = self.remote_size;
             let pointer = ui.input(|i| i.pointer.hover_pos());
             let over_controls = ctx.is_pointer_over_egui();
-            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls {
+            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls && !self.touch_mode {
                 if let Some(pos) = pointer {
                     let x = (pos.x - rect.min.x) * rw as f32 / rect.width().max(1.0);
                     let y = (pos.y - rect.min.y) * rh as f32 / rect.height().max(1.0);

@@ -10,6 +10,13 @@ pub const MOUSE_BUTTON_UP: u8 = 2;
 pub const MOUSE_SCROLL: u8 = 3;
 pub const MOUSE_HOVER_EXIT: u8 = 4;
 
+pub const TOUCH_DOWN: u8 = 0;
+pub const TOUCH_UP: u8 = 1;
+pub const TOUCH_MOVE: u8 = 2;
+pub const TOUCH_CANCEL: u8 = 3;
+pub const TOUCH_POINTER_DOWN: u8 = 5;
+pub const TOUCH_POINTER_UP: u8 = 6;
+
 pub const BUTTON_PRIMARY: i32 = 1;
 pub const BUTTON_SECONDARY: i32 = 2;
 pub const BUTTON_TERTIARY: i32 = 4;

@@ -131,15 +131,30 @@ impl Drop for VideoPipeline {
 pub struct AudioPipeline {
     pipeline: gst::Pipeline,
     appsrc: gst::Element,
+    sink: gst::Element,
+    next_pts_ns: u64,
+    frame_ns: u64,
 }
 
 impl AudioPipeline {
     pub fn new(sample_rate: i32, channels: u8, config: &[u8]) -> Result<Self> {
         gst::init()?;
-        let pipeline = gst::Pipeline::new();
+        let decoder = if gst::ElementFactory::find("faad").is_some() {
+            "faad"
+        } else if gst::ElementFactory::find("avdec_aac").is_some() {
+            "avdec_aac"
+        } else {
+            bail!("no AAC decoder available")
+        };
+        let sink_name = if gst::ElementFactory::find("pulsesink").is_some() {
+            "pulsesink"
+        } else {
+            "autoaudiosink"
+        };
         let mut caps = gst::Caps::builder("audio/mpeg")
             .field("mpegversion", 4i32)
             .field("codec", "mp4a.40.2")
+            .field("stream-format", "raw")
             .field("rate", sample_rate)
             .field("channels", channels as i32);
         if !config.is_empty() {
@@ -147,27 +162,44 @@ impl AudioPipeline {
         }
         let appsrc = gst::ElementFactory::make("appsrc")
             .property("is-live", true)
+            .property("do-timestamp", false)
             .property("caps", caps.build())
             .build()?;
-        let decode = gst::ElementFactory::make("decodebin").build()?;
+        let parser = gst::ElementFactory::make("aacparse").build()?;
+        let decode = gst::ElementFactory::make(decoder).build()?;
         let convert = gst::ElementFactory::make("audioconvert").build()?;
-        let sink = gst::ElementFactory::make("autoaudiosink").build()?;
-        pipeline.add_many(&[&appsrc, &decode, &convert, &sink])?;
-        gst::Element::link_many(&[&appsrc, &decode])?;
-        gst::Element::link_many(&[&convert, &sink])?;
-        decode.connect_pad_added(move |_, pad| {
-            if let Some(sink_pad) = convert.static_pad("sink") {
-                let _ = pad.link(&sink_pad);
-            }
-        });
+        let resample = gst::ElementFactory::make("audioresample").build()?;
+        let queue = gst::ElementFactory::make("queue")
+            .property("max-size-time", 250_000_000u64)
+            .build()?;
+        let sink = gst::ElementFactory::make(sink_name).build()?;
+        let pipeline = gst::Pipeline::new();
+        pipeline.add_many(&[&appsrc, &parser, &decode, &convert, &resample, &queue, &sink])?;
+        gst::Element::link_many(&[&appsrc, &parser, &decode, &convert, &resample, &queue, &sink])?;
         pipeline.set_state(gst::State::Playing)?;
-        Ok(Self { pipeline, appsrc })
+        Ok(Self {
+            pipeline, appsrc, sink, next_pts_ns: 0,
+            frame_ns: 1024 * 1_000_000_000 / sample_rate.max(1) as u64,
+        })
     }
 
-    pub fn push(&self, data: &[u8]) -> Result<()> {
+    pub fn set_volume(&self, volume: f64) {
+        let _ = self.sink.set_property("volume", volume.clamp(0.0, 1.0));
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        let _ = self.sink.set_property("mute", muted);
+    }
+
+    pub fn push(&mut self, data: &[u8]) -> Result<()> {
+        if data.is_empty() { return Ok(()); }
+        let pts = self.next_pts_ns;
+        self.next_pts_ns = self.next_pts_ns.saturating_add(self.frame_ns);
         let mut buffer = gst::Buffer::with_size(data.len()).context("audio buffer")?;
         {
-            let mut mapped = buffer.get_mut().unwrap().map_writable()?;
+            let buf = buffer.get_mut().unwrap();
+            buf.set_pts(gst::ClockTime::from_nseconds(pts));
+            let mut mapped = buf.map_writable()?;
             mapped.copy_from_slice(data);
         }
         let result: gst::FlowReturn = self.appsrc.emit_by_name("push-buffer", &[&buffer]);
