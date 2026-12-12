@@ -6,6 +6,7 @@ mod input;
 mod media;
 mod net;
 mod protocol;
+mod tether;
 mod uplink;
 
 use anyhow::Result;
@@ -83,7 +84,10 @@ struct App {
     video_csd: Vec<u8>,
     video_codec: u8,
     show_settings: bool,
+    show_connect: bool,
     show_quality: bool,
+    tether_hosts: Vec<tether::UsbTetherDevice>,
+    tether_status: String,
     show_performance: bool,
     decode_fps: f64,
     audio: Option<AudioPipeline>,
@@ -112,7 +116,9 @@ struct App {
     touch_points: Vec<(i32, f32, f32, f32)>,
     video_rect: egui::Rect,
     toolbar_rect: egui::Rect,
+    connect_rect: egui::Rect,
     settings_rect: egui::Rect,
+    quality_rect: egui::Rect,
     audio_volume: f64,
     audio_muted: bool,
 }
@@ -173,7 +179,10 @@ impl App {
             video_csd: Vec::new(),
             video_codec: 0,
             show_settings: false,
+            show_connect: false,
             show_quality: false,
+            tether_hosts: Vec::new(),
+            tether_status: String::new(),
             show_performance: false,
             decode_fps: 0.0,
             audio: None,
@@ -202,7 +211,9 @@ impl App {
             touch_points: Vec::new(),
             video_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             toolbar_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+            connect_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             settings_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+            quality_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             audio_volume: 1.0,
             audio_muted: false,
         };
@@ -230,10 +241,17 @@ impl App {
         self.error = None;
         self.status = "Connecting…".into();
         let use_usb = self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb");
+        let use_tether = self.transport.eq_ignore_ascii_case("usb_tether") || self.transport.eq_ignore_ascii_case("tether");
         let key = if use_usb { format!("adb:{}", self.serial.trim()) } else { self.host.clone() };
         let token = if self.token.is_empty() { net::saved_token(&key) } else { Some(self.token.clone()) };
         let pin = if token.is_some() { None } else if self.pin.is_empty() { None } else { Some(self.pin.clone()) };
-        let hint = if use_usb { adb::transport_hint(&self.serial) } else { "wifi_tls" };
+        let hint = if use_usb {
+            adb::transport_hint(&self.serial)
+        } else if use_tether {
+            "usb_tether"
+        } else {
+            "wifi_tls"
+        };
         let hello = Hello {
             protocol_version: 1,
             client_name: "OpalCast Linux",
@@ -314,7 +332,10 @@ impl App {
     }
 
     fn over_controls(&self, pos: egui::Pos2) -> bool {
-        self.toolbar_rect.contains(pos) || (self.show_settings && self.settings_rect.contains(pos))
+        self.toolbar_rect.contains(pos)
+            || (self.show_connect && self.connect_rect.contains(pos))
+            || (self.show_settings && self.settings_rect.contains(pos))
+            || (self.show_quality && self.quality_rect.contains(pos))
     }
 
     fn remote_point(&self, pos: egui::Pos2) -> (f32, f32) {
@@ -706,15 +727,29 @@ impl eframe::App for App {
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
             .show(&ctx, |ui| {
             let mut toolbar_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO);
-            let frame = egui::Frame::new()
-                .fill(egui::Color32::from_black_alpha(225))
-                .inner_margin(egui::Margin::symmetric(12, 6))
-                .corner_radius(egui::CornerRadius::same(255));
+            let frame = egui::Frame {
+                inner_margin: egui::Margin::symmetric(14, 7),
+                fill: egui::Color32::from_black_alpha(230),
+                stroke: egui::Stroke::new(1.0, egui::Color32::from_white_alpha(38)),
+                corner_radius: egui::CornerRadius::same(255),
+                shadow: egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(110),
+                },
+                ..Default::default()
+            };
             frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("⠿").color(egui::Color32::GRAY));
                 ui.label(egui::RichText::new(if self.session.is_some() { "●" } else { "○" })
                     .color(if self.session.is_some() { egui::Color32::from_rgb(74, 222, 128) } else { egui::Color32::GRAY }));
+                if ui.button(if self.show_connect { "Close" } else { "Connect" }).clicked() {
+                    self.show_connect = !self.show_connect;
+                    self.show_settings = false;
+                    self.show_quality = false;
+                }
                 ui.label(egui::RichText::new(&self.status).small());
                 ui.label(egui::RichText::new(format!(
                     "{}×{} · {:.0}fps", self.remote_size.0, self.remote_size.1, self.decode_fps
@@ -751,8 +786,9 @@ impl eframe::App for App {
                     self.audio_muted = !self.audio_muted;
                     if let Some(a) = self.audio.as_mut() { a.set_muted(self.audio_muted); }
                 }
-                if ui.button("⛶").clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                if ui.button(if fullscreen { "⤡" } else { "⛶" }).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
                 }
                 if ui.button("Stats").clicked() { self.show_performance = !self.show_performance; }
                 ui.separator();
@@ -770,6 +806,85 @@ impl eframe::App for App {
             });
             self.toolbar_rect = toolbar_rect;
         });
+
+        if self.show_connect {
+            egui::Area::new(egui::Id::new("opalcast-connect"))
+                .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 56.0))
+                .show(&ctx, |ui| {
+                    let frame = egui::Frame {
+                        inner_margin: egui::Margin::symmetric(16, 14),
+                        fill: egui::Color32::from_black_alpha(240),
+                        stroke: egui::Stroke::new(1.0, egui::Color32::from_white_alpha(28)),
+                        corner_radius: egui::CornerRadius::same(20),
+                        ..Default::default()
+                    };
+                    frame.show(ui, |ui| {
+                        ui.set_min_width(440.0);
+                        ui.horizontal(|ui| {
+                            ui.heading("Connect to OpalDesk");
+                            if ui.button("Close").clicked() { self.show_connect = false; }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.selectable_value(&mut self.transport, "wifi".into(), "Share host").clicked() {
+                                self.transport = "wifi".into();
+                            }
+                            if ui.selectable_value(&mut self.transport, "usb".into(), "ADB wired").clicked() {
+                                self.transport = "usb".into();
+                            }
+                            if ui.selectable_value(&mut self.transport, "usb_tether".into(), "USB tether (beta)").clicked() {
+                                self.transport = "usb_tether".into();
+                            }
+                        });
+                        ui.separator();
+                        if self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb") {
+                            ui.label("ADB wired uses `adb forward tcp:0 localabstract:opaldesk_stream`.");
+                            ui.horizontal(|ui| { ui.label("Serial"); ui.text_edit_singleline(&mut self.serial); });
+                            ui.horizontal(|ui| { ui.label("adb"); ui.text_edit_singleline(&mut self.adb_path); });
+                            if ui.button("Detect devices").clicked() {
+                                match adb::locate_adb(if self.adb_path.is_empty() { None } else { Some(&self.adb_path) })
+                                    .and_then(|adb| adb::list_devices(&adb))
+                                {
+                                    Ok(devices) => {
+                                        self.tether_status = format!("ADB devices: {}", devices.join(", "));
+                                        if devices.len() == 1 { self.serial = devices[0].clone(); }
+                                    }
+                                    Err(err) => self.error = Some(format!("{err:#}")),
+                                }
+                            }
+                        } else if self.transport.eq_ignore_ascii_case("usb_tether") || self.transport.eq_ignore_ascii_case("tether") {
+                            ui.label(egui::RichText::new("Experimental beta: connect over Android USB tethering network.").small());
+                            if ui.button("Scan USB tether").clicked() {
+                                self.tether_hosts = tether::scan(self.port);
+                                self.tether_status = if self.tether_hosts.is_empty() {
+                                    "No USB tether gateway found.".into()
+                                } else {
+                                    format!("Found {} gateway(s)", self.tether_hosts.len())
+                                };
+                                if let Some(first) = self.tether_hosts.first() {
+                                    self.host = first.host.clone();
+                                }
+                            }
+                            for device in &self.tether_hosts {
+                                let label = format!("{} · {} ({})", device.host, device.interface, device.driver);
+                                if ui.selectable_value(&mut self.host, device.host.clone(), label).clicked() {
+                                    self.host = device.host.clone();
+                                }
+                            }
+                            ui.label(&self.tether_status);
+                            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
+                            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
+                        } else {
+                            ui.label("Share host uses Wi-Fi TLS with TOFU certificate pinning.");
+                            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
+                            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
+                            ui.horizontal(|ui| { ui.label("PIN"); ui.text_edit_singleline(&mut self.pin); });
+                        }
+                        if ui.button("Connect").clicked() { self.connect(); self.show_connect = false; }
+                        if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+                    });
+                    self.connect_rect = ui.min_rect();
+                });
+        }
 
         if self.show_quality {
             egui::Area::new(egui::Id::new("opalcast-quality"))
@@ -813,6 +928,7 @@ impl eframe::App for App {
                         if ui.button("Apply").clicked() { self.apply_resize(); }
                         ui.label(format!("Streaming {}×{} @ {}fps", self.width, self.height, self.fps));
                     });
+                    self.quality_rect = ui.min_rect();
                 });
         }
 
@@ -989,6 +1105,31 @@ impl eframe::App for App {
                 if ui.add(egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).text("Volume")).changed() {
                     if let Some(a) = self.audio.as_mut() { a.set_volume(self.audio_volume); }
                 }
+            });
+
+            ui.collapsing("Input", |ui| {
+                ui.checkbox(&mut self.touch_mode, "Left drag sends touch swipes");
+                ui.label(if self.touch_mode {
+                    "Touch mode: drag on video to swipe the remote screen."
+                } else {
+                    "Mouse mode: drag on video to move the remote pointer."
+                });
+                ui.checkbox(&mut self.config.hide_cursor, "Hide local cursor");
+            });
+
+            ui.collapsing("Advanced", |ui| {
+                ui.checkbox(&mut self.config.auto_reconnect, "Auto reconnect");
+                ui.checkbox(&mut self.config.notifications, "Mirror notifications");
+                ui.checkbox(&mut self.config.otp_autocopy, "Auto-copy OTP");
+                ui.checkbox(&mut self.config.media_mirror, "Mirror media state");
+                ui.checkbox(&mut self.config.edge_gestures, "Edge gestures");
+                ui.checkbox(&mut self.config.call_hud, "Call controls");
+                ui.checkbox(&mut self.config.ble_scan, "Nearby scan (BLE)");
+                ui.horizontal(|ui| {
+                    ui.label("Temp direct-open MB");
+                    ui.add(egui::DragValue::new(&mut self.config.temp_direct_open_max_mb).range(1..=1024));
+                });
+                if ui.button("Save settings").clicked() { config::save(&self.config); }
             });
 
             ui.collapsing(self.strings.settings, |ui| {
