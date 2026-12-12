@@ -1,6 +1,7 @@
 mod adb;
 mod config;
 mod features;
+mod gpu;
 mod input;
 mod media;
 mod net;
@@ -73,6 +74,11 @@ struct App {
     writer: Option<WriteHalf<net::Stream>>,
     frame_rx: Option<mpsc::UnboundedReceiver<Result<Frame, String>>>,
     video: Option<VideoPipeline>,
+    gpu_video: Option<gpu::GpuVideo>,
+    gpu_state: Option<egui_wgpu::RenderState>,
+    video_csd: Vec<u8>,
+    video_codec: u8,
+    show_settings: bool,
     audio: Option<AudioPipeline>,
     features: FeatureState,
     input: InputEncoder,
@@ -95,7 +101,7 @@ struct App {
 }
 
 impl App {
-    fn new(args: Args, runtime: Runtime) -> Self {
+    fn new(args: Args, runtime: Runtime, gpu_state: Option<egui_wgpu::RenderState>) -> Self {
         let mut cfg = config::load();
         if let Some(v) = args.host { cfg.host = v; }
         if let Some(v) = args.port { cfg.port = v; }
@@ -144,6 +150,11 @@ impl App {
             writer: None,
             frame_rx: None,
             video: None,
+            gpu_video: None,
+            gpu_state,
+            video_csd: Vec::new(),
+            video_codec: 0,
+            show_settings: false,
             audio: None,
             features: FeatureState::default(),
             input: InputEncoder::new(width, height),
@@ -270,6 +281,25 @@ impl App {
         }
     }
 
+    fn apply_resize(&mut self) {
+        self.config.width = self.width;
+        self.config.height = self.height;
+        self.config.dpi = self.dpi;
+        self.config.fps = self.fps;
+        config::save(&self.config);
+        self.input = InputEncoder::new(self.width, self.height);
+        self.remote_size = (self.width, self.height);
+        let width = (self.width & !7).min(u16::MAX as u32) as u16;
+        let height = self.height.min(u16::MAX as u32) as u16;
+        let fps_x100 = (self.fps.saturating_mul(100)).min(u16::MAX as u32) as u16;
+        if let Ok(frame) = uplink::resize_config(
+            width, height, self.dpi.min(u16::MAX as u32) as u16,
+            fps_x100, 16_000, 0, 0,
+        ) {
+            self.send(frame);
+        }
+    }
+
     fn send(&mut self, frame: Frame) {
         let Some(writer) = self.writer.as_mut() else { return };
         let _ = self.runtime.block_on(frame.write(writer));
@@ -306,28 +336,45 @@ impl App {
                     self.remote_size = (width, height);
                     self.input = InputEncoder::new(width, height);
                     let csd = &frame.payload[11..];
-                    match VideoPipeline::new(codec, width, height, csd) {
-                        Ok(pipeline) => {
-                            eprintln!("OPALCAST_LINUX_VIDEO_CONFIG {}x{} codec={}", width, height, codec);
-                            self.video = Some(pipeline);
+                    self.video_csd = csd.to_vec();
+                    self.video_codec = codec;
+                    self.video = None;
+                    self.gpu_video = None;
+                    if let Some(state) = self.gpu_state.clone() {
+                        match gpu::GpuVideo::new(codec, width, height, csd, &state) {
+                            Ok(pipeline) => {
+                                eprintln!("OPALCAST_LINUX_VIDEO_GPU {}x{} codec={}", width, height, codec);
+                                self.gpu_video = Some(pipeline);
+                            }
+                            Err(err) => eprintln!("OPALCAST_LINUX_GPU_FALLBACK {err:#}"),
                         }
-                        Err(err) => {
-                            tracing::error!("video pipeline failed: {err:#}");
-                            self.error = Some(format!("video: {err:#}"));
+                    }
+                    if self.gpu_video.is_none() {
+                        match VideoPipeline::new(codec, width, height, csd) {
+                            Ok(pipeline) => {
+                                eprintln!("OPALCAST_LINUX_VIDEO_CPU {}x{} codec={}", width, height, codec);
+                                self.video = Some(pipeline);
+                                if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                            }
+                            Err(err) => {
+                                tracing::error!("video pipeline failed: {err:#}");
+                                self.error = Some(format!("video: {err:#}"));
+                            }
                         }
                     }
                 }
                 VIDEO_FRAME => {
                     self.video_frames += 1;
-                    if let Some(pipeline) = self.video.as_ref() {
-                        let key = frame.flags & protocol::FLAG_VIDEO_KEYFRAME != 0;
-                        let inline = frame.flags & protocol::FLAG_VIDEO_CONFIG_INLINE != 0;
-                        let started = Instant::now();
-                        if let Err(err) = pipeline.push(&frame.payload, key, inline) {
-                            tracing::warn!("video push: {err:#}");
-                        }
-                        self.push_us += started.elapsed().as_micros() as u64;
-                    }
+                    let key = frame.flags & protocol::FLAG_VIDEO_KEYFRAME != 0;
+                    let inline = frame.flags & protocol::FLAG_VIDEO_CONFIG_INLINE != 0;
+                    let started = Instant::now();
+                    let result = if let Some(pipeline) = self.gpu_video.as_ref() {
+                        pipeline.push(&frame.payload, key, inline)
+                    } else if let Some(pipeline) = self.video.as_ref() {
+                        pipeline.push(&frame.payload, key, inline)
+                    } else { Ok(()) };
+                    if let Err(err) = result { tracing::warn!("video push: {err:#}"); }
+                    self.push_us += started.elapsed().as_micros() as u64;
                 }
                 AUDIO_CONFIG => {
                     if frame.payload.len() < 6 { continue; }
@@ -444,6 +491,7 @@ impl App {
         self.writer = None;
         self.frame_rx = None;
         self.video = None;
+        self.gpu_video = None;
         self.audio = None;
         self.status = "Launching standalone app…".into();
         self.connect();
@@ -464,7 +512,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.session.is_none() && self.was_connected && self.config.auto_reconnect {
             if let Some(at) = self.reconnect_at {
                 if std::time::Instant::now() >= at {
@@ -478,7 +526,24 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
         self.drain(120);
-        self.update_texture(ctx);
+        if let Some(gpu) = self.gpu_video.as_mut() {
+            match gpu.pull() {
+                Ok(true) => self.texture_frames += 1,
+                Ok(false) => {}
+                Err(err) => {
+                    eprintln!("OPALCAST_LINUX_GPU_PULL_FAILED {err:#}");
+                    self.gpu_video = None;
+                    if let Ok(pipeline) = media::VideoPipeline::new(
+                        self.video_codec, self.remote_size.0, self.remote_size.1, &self.video_csd,
+                    ) {
+                        self.video = Some(pipeline);
+                        if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                    }
+                }
+            }
+        } else {
+            self.update_texture(ctx);
+        }
         if std::env::var_os("OPALCAST_LINUX_STATS").is_some()
             && self.texture_frames > 0 && self.last_stats.elapsed() >= Duration::from_secs(2) {
             let elapsed = self.last_stats.elapsed().as_secs_f64();
@@ -507,7 +572,14 @@ impl eframe::App for App {
             }
         }
 
-        egui::TopBottomPanel::top("opalcast-toolbar").show(ctx, |ui| {
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        egui::Area::new(egui::Id::new("opalcast-toolbar"))
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0))
+            .show(&ctx, |ui| {
+            egui::Frame::new().fill(egui::Color32::from_black_alpha(200)).inner_margin(8.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Host");
                 ui.text_edit_singleline(&mut self.host);
@@ -547,16 +619,24 @@ impl eframe::App for App {
                 if ui.button("IDR").clicked() {
                     if let Ok(frame) = uplink::request_idr() { self.send(frame); }
                 }
+                if ui.button("Settings").clicked() { self.show_settings = !self.show_settings; }
                 if ui.button("Disconnect").clicked() {
                     let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
-                    self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.audio = None;
+                    self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.gpu_video = None; self.audio = None;
                     self.status = "Disconnected".into();
                 }
             });
             if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+            });
         });
 
-        egui::SidePanel::right("opalcast-features").min_width(280.0).show(ctx, |ui| {
+        if self.show_settings {
+        egui::Area::new(egui::Id::new("opalcast-features"))
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
+            .show(&ctx, |ui| {
+            egui::Frame::new().fill(egui::Color32::from_black_alpha(220)).inner_margin(10.0).show(ui, |ui| {
+            ui.set_max_width(320.0);
+
             ui.heading("Device");
             if let Some(device) = &self.features.device {
                 ui.label(format!("{} · {}×{} @ {:.0}fps · {}% battery",
@@ -683,6 +763,24 @@ impl eframe::App for App {
                 });
             }
 
+            ui.collapsing("Display", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Width"); ui.add(egui::DragValue::new(&mut self.width).range(320..=3840));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Height"); ui.add(egui::DragValue::new(&mut self.height).range(240..=2160));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("FPS"); ui.add(egui::DragValue::new(&mut self.fps).range(15..=120));
+                });
+                if ui.button("1080p60").clicked() {
+                    self.width = 1920; self.height = 1080; self.fps = 60; self.dpi = 160;
+                    self.apply_resize();
+                }
+                if ui.button("Apply resolution").clicked() { self.apply_resize(); }
+                ui.label(format!("Streaming {}×{} @ {}fps", self.width, self.height, self.fps));
+            });
+
             ui.collapsing(self.strings.settings, |ui| {
                 ui.text_edit_singleline(&mut self.role);
                 ui.text_edit_singleline(&mut self.app_package);
@@ -697,47 +795,54 @@ impl eframe::App for App {
                 }
             });
         });
+        });
+        }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if let Some(texture) = self.texture.clone() {
-                let available = ui.available_size();
-                let (rw, rh) = self.remote_size;
-                let scale = (available.x / rw as f32).min(available.y / rh as f32);
-                let size = egui::vec2(rw as f32 * scale, rh as f32 * scale);
-                let response = ui.add(
-                    egui::Image::from_texture((texture.id(), texture.size_vec2()))
-                        .fit_to_exact_size(size)
-                        .sense(egui::Sense::click_and_drag()),
-                );
-                let pointer = ui.input(|i| i.pointer.hover_pos());
-                if response.rect.contains(pointer.unwrap_or_default()) {
-                    if let Some(pos) = pointer {
-                        let x = (pos.x - response.rect.min.x) * rw as f32 / response.rect.width().max(1.0);
-                        let y = (pos.y - response.rect.min.y) * rh as f32 / response.rect.height().max(1.0);
-                        if self.last_pointer != Some(pos) {
-                            if let Ok(frame) = self.input.move_abs(x, y) { self.send(frame); }
-                            self.last_pointer = Some(pos);
-                        }
-                        let down = ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
-                        if down != self.pointer_down {
-                            if let Ok(frame) = self.input.button(x, y, BUTTON_PRIMARY, down) { self.send(frame); }
-                            self.pointer_down = down;
-                        }
-                        let scroll = ui.input(|i| i.smooth_scroll_delta + i.raw_scroll_delta);
-                        if scroll != egui::Vec2::ZERO {
-                            if let Ok(frame) = self.input.scroll(x, y, scroll.x / 48.0, -scroll.y / 48.0) {
-                                self.send(frame);
-                            }
-                        }
-                    }
-                } else if self.pointer_down {
-                    self.pointer_down = false;
+        egui::CentralPanel::default().show(ui, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+            if let Some(gpu) = self.gpu_video.as_ref() {
+                let view = gpu.view_handle();
+                if view.read().unwrap().is_some() {
+                    let format = self.gpu_state.as_ref().map(|s| s.target_format)
+                        .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
+                    ui.painter().add(gpu::VideoPaint::callback(rect, view, format));
                 }
+            } else if let Some(texture) = self.texture.clone() {
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(texture.id(), rect, uv, egui::Color32::WHITE);
             } else {
                 ui.centered_and_justified(|ui| {
                     ui.heading("OpalCast Linux");
-                    ui.label("Connect to an OpalDesk host to mirror its desktop here.");
+                    ui.label(self.strings.no_video);
                 });
+            }
+
+            let (rw, rh) = self.remote_size;
+            let pointer = ui.input(|i| i.pointer.hover_pos());
+            let over_controls = ctx.is_pointer_over_egui();
+            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls {
+                if let Some(pos) = pointer {
+                    let x = (pos.x - rect.min.x) * rw as f32 / rect.width().max(1.0);
+                    let y = (pos.y - rect.min.y) * rh as f32 / rect.height().max(1.0);
+                    if self.last_pointer != Some(pos) {
+                        if let Ok(frame) = self.input.move_abs(x, y) { self.send(frame); }
+                        self.last_pointer = Some(pos);
+                    }
+                    let down = ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+                    if down != self.pointer_down {
+                        if let Ok(frame) = self.input.button(x, y, BUTTON_PRIMARY, down) { self.send(frame); }
+                        self.pointer_down = down;
+                    }
+                    let scroll = ui.input(|i| i.smooth_scroll_delta);
+                    if scroll != egui::Vec2::ZERO {
+                        if let Ok(frame) = self.input.scroll(x, y, scroll.x / 48.0, -scroll.y / 48.0) {
+                            self.send(frame);
+                        }
+                    }
+                }
+            } else if self.pointer_down {
+                self.pointer_down = false;
             }
         });
     }
@@ -756,8 +861,8 @@ fn main() -> Result<()> {
             .with_inner_size([1280.0, 800.0]),
         ..Default::default()
     };
-    if let Err(err) = eframe::run_native("OpalCast Linux", options, Box::new(move |_cc| {
-        Ok(Box::new(App::new(args, runtime)))
+    if let Err(err) = eframe::run_native("OpalCast Linux", options, Box::new(move |cc| {
+        Ok(Box::new(App::new(args, runtime, cc.wgpu_render_state.clone())))
     })) {
         eprintln!("OPALCAST_LINUX_GUI: {err}");
     }

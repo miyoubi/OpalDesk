@@ -9,8 +9,8 @@ license = "MIT"
 anyhow = "1"
 arboard = "3"
 bytes = "1"
-eframe = "0.30"
-egui = "0.30"
+eframe = "0.37"
+egui = "0.37"
 image = "0.25"
 clap = { version = "4", features = ["derive"] }
 gstreamer = "0.23"
@@ -27,6 +27,11 @@ tokio-native-tls = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 winit = "0.30"
+wgpu = "30"
+egui-wgpu = "0.37"
+wgpu-external-frame = "0.4"
+libloading = "0.8"
+libc = "0.2"
 
 [dev-dependencies]
 futures = "0.3"
