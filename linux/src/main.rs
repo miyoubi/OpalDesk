@@ -105,6 +105,7 @@ struct App {
     touch_mode: bool,
     mouse_touch_active: bool,
     touch_events: u64,
+    pointer_events: u64,
     touch_points: Vec<(i32, f32, f32, f32)>,
     video_rect: egui::Rect,
     audio_volume: f64,
@@ -189,6 +190,7 @@ impl App {
             touch_mode: true,
             mouse_touch_active: false,
             touch_events: 0,
+            pointer_events: 0,
             touch_points: Vec::new(),
             video_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             audio_volume: 1.0,
@@ -669,6 +671,12 @@ impl eframe::App for App {
                 }
                 egui::Event::Touch { id, phase, pos, force, .. } if self.touch_mode => {
                     self.handle_touch(id.0, phase, pos, force, touch_blocked);
+                }
+                egui::Event::PointerButton { pos, button, pressed, .. } => {
+                    self.pointer_events += 1;
+                    if self.pointer_events <= 8 && button == egui::PointerButton::Primary {
+                        eprintln!("OPALCAST_LINUX_POINTER pos=({:.0},{:.0}) pressed={pressed} blocked={touch_blocked}", pos.x, pos.y);
+                    }
                 }
                 _ => {}
             }
