@@ -66,9 +66,6 @@ impl VideoPipeline {
             .field("alignment", "au")
             .field("width", width as i32)
             .field("height", height as i32);
-        if codec == CODEC_HEVC {
-            decoder_caps = decoder_caps.field("profile", "main").field("tier", "main");
-        }
         let decoder_caps = decoder_caps.build();
         let capsfilter = gst::ElementFactory::make("capsfilter")
             .property("caps", decoder_caps)
