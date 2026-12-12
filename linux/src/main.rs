@@ -84,6 +84,8 @@ struct App {
     video_csd: Vec<u8>,
     video_codec: u8,
     show_settings: bool,
+    show_home: bool,
+    home_tab: String,
     show_connect: bool,
     show_quality: bool,
     tether_hosts: Vec<tether::UsbTetherDevice>,
@@ -179,6 +181,8 @@ impl App {
             video_csd: Vec::new(),
             video_codec: 0,
             show_settings: false,
+            show_home: false,
+            home_tab: "Devices".into(),
             show_connect: false,
             show_quality: false,
             tether_hosts: Vec::new(),
@@ -332,6 +336,7 @@ impl App {
     }
 
     fn over_controls(&self, pos: egui::Pos2) -> bool {
+        if self.show_home { return true; }
         self.toolbar_rect.contains(pos)
             || (self.show_connect && self.connect_rect.contains(pos))
             || (self.show_settings && self.settings_rect.contains(pos))
@@ -405,6 +410,318 @@ impl App {
     fn send_touch(&mut self, action: u8, index: u8) {
         let points = self.touch_points.clone();
         if let Ok(frame) = InputEncoder::touch(action, index, &points) { self.send(frame); }
+    }
+
+    fn connection_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.transport, "wifi".into(), "Share host");
+            ui.selectable_value(&mut self.transport, "usb".into(), "ADB wired");
+            ui.selectable_value(&mut self.transport, "usb_tether".into(), "USB tether (beta)");
+        });
+        ui.separator();
+        if self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb") {
+            ui.label("Wired ADB via `adb forward tcp:0 localabstract:opaldesk_stream`.");
+            ui.horizontal(|ui| { ui.label("Serial"); ui.text_edit_singleline(&mut self.serial); });
+            ui.horizontal(|ui| { ui.label("adb"); ui.text_edit_singleline(&mut self.adb_path); });
+            if ui.button("Detect devices").clicked() {
+                match adb::locate_adb(if self.adb_path.is_empty() { None } else { Some(&self.adb_path) })
+                    .and_then(|adb| adb::list_devices(&adb))
+                {
+                    Ok(devices) => {
+                        self.tether_status = format!("ADB devices: {}", devices.join(", "));
+                        if devices.len() == 1 { self.serial = devices[0].clone(); }
+                    }
+                    Err(err) => self.error = Some(format!("{err:#}")),
+                }
+            }
+            ui.label(&self.tether_status);
+        } else if self.transport.eq_ignore_ascii_case("usb_tether") || self.transport.eq_ignore_ascii_case("tether") {
+            ui.label("Experimental beta: connect over Android USB tethering (RNDIS / CDC‑NCM), no ADB.");
+            if ui.button("Scan USB tether").clicked() {
+                self.tether_hosts = tether::scan(self.port);
+                self.tether_status = if self.tether_hosts.is_empty() {
+                    "No USB tether gateway found.".into()
+                } else {
+                    format!("Found {} gateway(s)", self.tether_hosts.len())
+                };
+                if let Some(first) = self.tether_hosts.first() { self.host = first.host.clone(); }
+            }
+            for device in &self.tether_hosts {
+                let label = format!("{} · {} ({})", device.host, device.interface, device.driver);
+                ui.selectable_value(&mut self.host, device.host.clone(), label);
+            }
+            ui.label(&self.tether_status);
+            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
+            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
+        } else {
+            ui.label("Share host connects over Wi‑Fi TLS with TOFU certificate pinning.");
+            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
+            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
+            ui.horizontal(|ui| { ui.label("PIN"); ui.text_edit_singleline(&mut self.pin); });
+        }
+        if ui.button("Connect").clicked() { self.connect(); }
+        if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+    }
+
+    fn home_ui(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        if !self.show_home { return; }
+        egui::Area::new(egui::Id::new("opalcast-home-dim"))
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let response = ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(screen, 0, egui::Color32::from_black_alpha(200));
+                if response.clicked() { self.show_home = false; }
+            });
+
+        let size = egui::vec2(screen.width().min(1100.0), screen.height().min(760.0));
+        let pos = screen.min + egui::vec2((screen.width() - size.x) / 2.0, (screen.height() - size.y) / 2.0);
+        egui::Window::new("OpalCast Home")
+            .fixed_pos(pos)
+            .fixed_size(size)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(180.0);
+                        ui.set_min_height(size.y - 40.0);
+                        ui.add_space(6.0);
+                        ui.heading("Menu");
+                        ui.separator();
+                        for tab in [
+                            "Devices", "Connections", "Apps", "Files", "Clipboard",
+                            "Media", "Notifications", "Calls", "Settings", "Diagnostics",
+                        ] {
+                            let selected = self.home_tab == tab;
+                            if ui.selectable_label(selected, tab).clicked() {
+                                self.home_tab = tab.to_string();
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Close menu").clicked() { self.show_home = false; }
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                        ui.set_width(size.x - 220.0);
+                        self.home_page(ui);
+                    });
+                });
+            });
+    }
+
+    fn home_page(&mut self, ui: &mut egui::Ui) {
+        match self.home_tab.as_str() {
+            "Connections" => {
+                ui.heading("Connections");
+                ui.label("Choose how this Linux receiver reaches the OpalDesk host.");
+                self.connection_ui(ui);
+            }
+            "Apps" => {
+                ui.heading("Apps");
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.app_query);
+                    if ui.button("Refresh apps").clicked() {
+                        if let Ok(frame) = uplink::list_apps() { self.send(frame); }
+                    }
+                });
+                let query = self.app_query.to_lowercase();
+                let apps: Vec<_> = self.features.apps.iter()
+                    .filter(|a| query.is_empty() || a.label.to_lowercase().contains(&query) || a.pkg.contains(&query))
+                    .take(80).cloned().collect();
+                for app in apps {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{} — {}", app.label, app.pkg));
+                        if ui.button("Launch").clicked() {
+                            self.launch_app(&app.pkg, &app.cls, app.user_id);
+                            self.show_home = false;
+                        }
+                    });
+                }
+            }
+            "Files" => {
+                ui.heading("Files");
+                ui.label("Remote file browser requests use the OpalCast file protocol.");
+                ui.text_edit_multiline(&mut self.file_op_draft);
+                ui.horizontal(|ui| {
+                    if ui.button("Send file op").clicked() {
+                        if let Ok(value) = serde_json::from_str(&self.file_op_draft) {
+                            if let Ok(frame) = uplink::file_op_request(&value) { self.send(frame); }
+                        }
+                    }
+                    if ui.button("Upload file").clicked() { self.upload_file(); }
+                });
+                if let Some(response) = &self.features.last_file_response {
+                    ui.label(format!("{}: {}", response.op, if response.ok { "ok" } else { &response.error }));
+                    for entry in response.entries.iter().take(40) {
+                        ui.label(format!("{} {}", entry.name, entry.path));
+                    }
+                }
+                for download in self.features.downloads.values() {
+                    ui.label(format!("Download {}: {} bytes", download.name, download.data.len()));
+                }
+            }
+            "Clipboard" => {
+                ui.heading("Clipboard");
+                ui.text_edit_multiline(&mut self.clipboard_draft);
+                ui.horizontal(|ui| {
+                    if ui.button("Send text").clicked() {
+                        if let Ok(frame) = uplink::text(0, self.seq, &self.clipboard_draft, false) {
+                            self.send(frame); self.seq += 1;
+                        }
+                    }
+                    if ui.button("Clipboard only").clicked() { self.send_local_clipboard(1); }
+                    if ui.button("Send OS clipboard").clicked() { self.send_local_clipboard(0); }
+                });
+                if let Some(text) = &self.features.clipboard_text { ui.label(format!("Host clipboard: {text}")); }
+                if self.features.clipboard_image.is_some() { ui.label("Host clipboard image received"); }
+            }
+            "Media" => {
+                ui.heading("Media");
+                if let Some(media) = self.features.media.clone() {
+                    ui.label(format!("{} — {}", media.title, media.artist));
+                    ui.horizontal(|ui| {
+                        if ui.button("Previous").clicked() { self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"previous"})); }
+                        if ui.button(if media.playing { "Pause" } else { "Play" }).clicked() {
+                            self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"toggle"}));
+                        }
+                        if ui.button("Next").clicked() { self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"next"})); }
+                    });
+                } else { ui.label("No media state"); }
+            }
+            "Notifications" => {
+                ui.heading("Notifications");
+                for item in self.features.notifications.iter().take(40) { ui.label(item.to_string()); }
+                ui.horizontal(|ui| {
+                    if ui.button("Sync notifications").clicked() {
+                        self.json_action(protocol::NOTIFICATION_ACTION, serde_json::json!({"op":"sync"}));
+                    }
+                    if ui.button("Clear notifications").clicked() {
+                        self.json_action(protocol::NOTIFICATION_ACTION, serde_json::json!({"op":"clear_all"}));
+                    }
+                });
+            }
+            "Calls" => {
+                ui.heading("Calls");
+                if let Some(call) = self.features.call.clone() {
+                    ui.label(format!("{} · {} · {}", call.state, call.number, call.contact_name));
+                    ui.horizontal(|ui| {
+                        for (label, op) in [("Answer", "answer"), ("Reject", "reject"), ("Hang up", "hangup")] {
+                            if ui.button(label).clicked() { self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":op})); }
+                        }
+                        if ui.button(if call.is_muted { "Unmute" } else { "Mute" }).clicked() {
+                            self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":"toggle_mute"}));
+                        }
+                    });
+                } else { ui.label("No active call"); }
+                ui.horizontal(|ui| {
+                    if ui.button(if self.features.mic.as_ref().map(|m| m.active).unwrap_or(false) { "Mic off" } else { "Mic on" }).clicked() {
+                        let enabled = !self.features.mic.as_ref().map(|m| m.active).unwrap_or(false);
+                        self.json_action(protocol::MIC_CONFIG, serde_json::json!({"enabled":enabled,"codec":"pcm16","sampleRate":16000,"channels":1}));
+                    }
+                    if ui.button(if self.features.camera.as_ref().map(|c| c.active).unwrap_or(false) { "Camera off" } else { "Camera on" }).clicked() {
+                        let enabled = !self.features.camera.as_ref().map(|c| c.active).unwrap_or(false);
+                        self.json_action(protocol::CAMERA_CONFIG, serde_json::json!({"enabled":enabled}));
+                    }
+                });
+            }
+            "Settings" => {
+                ui.heading("Settings");
+                ui.collapsing("Session", |ui| {
+                    ui.horizontal(|ui| { ui.label("Role"); ui.text_edit_singleline(&mut self.role); });
+                    ui.horizontal(|ui| { ui.label("Package"); ui.text_edit_singleline(&mut self.app_package); });
+                    ui.horizontal(|ui| { ui.label("Activity"); ui.text_edit_singleline(&mut self.app_activity); });
+                    ui.horizontal(|ui| { ui.label("Codec"); ui.text_edit_singleline(&mut self.config.codec); });
+                    ui.horizontal(|ui| { ui.label("Language"); ui.text_edit_singleline(&mut self.config.language); });
+                    if ui.button("Save settings").clicked() {
+                        self.strings = config::strings(&self.config.language);
+                        config::save(&self.config);
+                    }
+                });
+                ui.collapsing("Audio", |ui| {
+                    ui.checkbox(&mut self.config.audio_enabled, "Remote audio");
+                    if ui.checkbox(&mut self.audio_muted, "Mute").changed() {
+                        if let Some(a) = self.audio.as_mut() { a.set_muted(self.audio_muted); }
+                    }
+                    if ui.add(egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).text("Volume")).changed() {
+                        if let Some(a) = self.audio.as_mut() { a.set_volume(self.audio_volume); }
+                    }
+                });
+                ui.collapsing("Input", |ui| {
+                    ui.checkbox(&mut self.touch_mode, "Left drag sends touch swipes");
+                    ui.checkbox(&mut self.config.hide_cursor, "Hide local cursor");
+                });
+                ui.collapsing("Advanced", |ui| {
+                    ui.checkbox(&mut self.config.auto_reconnect, "Auto reconnect");
+                    ui.checkbox(&mut self.config.notifications, "Mirror notifications");
+                    ui.checkbox(&mut self.config.otp_autocopy, "Auto-copy OTP");
+                    ui.checkbox(&mut self.config.media_mirror, "Mirror media state");
+                    ui.checkbox(&mut self.config.edge_gestures, "Edge gestures");
+                    ui.checkbox(&mut self.config.call_hud, "Call controls");
+                    ui.checkbox(&mut self.config.ble_scan, "Nearby scan (BLE)");
+                    ui.horizontal(|ui| {
+                        ui.label("Temp direct-open MB");
+                        ui.add(egui::DragValue::new(&mut self.config.temp_direct_open_max_mb).range(1..=1024));
+                    });
+                    if ui.button("Save settings").clicked() { config::save(&self.config); }
+                });
+            }
+            "Diagnostics" => {
+                ui.heading("Diagnostics");
+                ui.label(egui::RichText::new("OpalCast Linux · native receiver").strong());
+                ui.monospace(format!(
+                    "status: {}\nremote: {}×{}\nrequested: {}×{} @ {}fps\ndecode: {:.0} fps\nvideo buffer: {}\ntransport: {}",
+                    self.status, self.remote_size.0, self.remote_size.1,
+                    self.width, self.height, self.fps, self.decode_fps,
+                    self.frame_rx.as_ref().map_or(0, |rx| rx.len()), self.transport,
+                ));
+                if let Some(state) = &self.gpu_state {
+                    ui.monospace(format!("gpu: {:?} {}", state.adapter.get_info().backend, state.adapter.get_info().name));
+                }
+                if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+            }
+            _ => {
+                ui.heading("Devices");
+                ui.label(egui::RichText::new("Selected device").small().color(egui::Color32::GRAY));
+                ui.heading(if let Some(device) = &self.features.device {
+                    device.device_name.clone()
+                } else { self.status.clone() });
+                if let Some(device) = &self.features.device {
+                    ui.label(format!("{}×{} @ {:.0}fps · {}% battery", device.width, device.height, device.fps, device.battery_pct));
+                }
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Start cast").clicked() {
+                        self.home_tab = "Connections".into();
+                    }
+                    if ui.button("Stop cast").clicked() {
+                        let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
+                        self.session = None; self.writer = None; self.frame_rx = None;
+                        self.video = None; self.gpu_video = None; self.audio = None;
+                        self.status = "Disconnected".into();
+                    }
+                    if ui.button("Home key").clicked() {
+                        let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
+                    }
+                    if ui.button("Back").clicked() {
+                        let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
+                    }
+                    if ui.button("Recents").clicked() {
+                        let frame = InputEncoder::system(3, 0).unwrap(); self.send(frame);
+                    }
+                    if ui.button("IDR").clicked() {
+                        if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                    }
+                });
+                ui.separator();
+                ui.heading("Device tools");
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Apps").clicked() { self.home_tab = "Apps".into(); }
+                    if ui.button("Files").clicked() { self.home_tab = "Files".into(); }
+                    if ui.button("Clipboard").clicked() { self.home_tab = "Clipboard".into(); }
+                    if ui.button("Media").clicked() { self.home_tab = "Media".into(); }
+                });
+            }
+        }
     }
 
     fn apply_resize(&mut self) {
@@ -705,7 +1022,7 @@ impl eframe::App for App {
                     let frame = self.input.key(if pressed { 0 } else { 1 }, code, repeat as i32).unwrap();
                     self.send(frame);
                 }
-                egui::Event::Touch { id, phase, pos, force, .. } if self.touch_mode => {
+                egui::Event::Touch { id, phase, pos, force, .. } if self.touch_mode && !self.show_home => {
                     let blocked = self.over_controls(pos);
                     self.handle_touch(id.0, phase, pos, force, blocked);
                 }
@@ -723,6 +1040,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.home_ui(&ctx, ui.max_rect());
         egui::Area::new(egui::Id::new("opalcast-toolbar"))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
             .show(&ctx, |ui| {
@@ -745,8 +1063,9 @@ impl eframe::App for App {
                 ui.label(egui::RichText::new("⠿").color(egui::Color32::GRAY));
                 ui.label(egui::RichText::new(if self.session.is_some() { "●" } else { "○" })
                     .color(if self.session.is_some() { egui::Color32::from_rgb(74, 222, 128) } else { egui::Color32::GRAY }));
-                if ui.button(if self.show_connect { "Close" } else { "Connect" }).clicked() {
-                    self.show_connect = !self.show_connect;
+                if ui.button("Connect").clicked() {
+                    self.home_tab = "Connections".into();
+                    self.show_home = true;
                     self.show_settings = false;
                     self.show_quality = false;
                 }
@@ -759,11 +1078,15 @@ impl eframe::App for App {
                     let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
                 }
                 if ui.button("⌂").clicked() {
-                    let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
+                    self.home_tab = "Devices".into();
+                    self.show_home = !self.show_home;
+                    self.show_settings = false;
+                    self.show_quality = false;
                 }
                 ui.separator();
                 if ui.button("Apps").clicked() {
-                    self.show_settings = !self.show_settings;
+                    self.home_tab = "Apps".into();
+                    self.show_home = true;
                 }
                 let mode = if self.touch_mode { "Touch" } else { "Mouse" };
                 if ui.button(mode).clicked() {
@@ -792,8 +1115,9 @@ impl eframe::App for App {
                 }
                 if ui.button("Stats").clicked() { self.show_performance = !self.show_performance; }
                 ui.separator();
-                if ui.button(if self.show_settings { "Close" } else { "More" }).clicked() {
-                    self.show_settings = !self.show_settings;
+                if ui.button("Menu").clicked() {
+                    self.show_home = !self.show_home;
+                    self.show_settings = false;
                     self.show_quality = false;
                 }
                 if ui.button("Disconnect").clicked() {
@@ -824,63 +1148,7 @@ impl eframe::App for App {
                             ui.heading("Connect to OpalDesk");
                             if ui.button("Close").clicked() { self.show_connect = false; }
                         });
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.selectable_value(&mut self.transport, "wifi".into(), "Share host").clicked() {
-                                self.transport = "wifi".into();
-                            }
-                            if ui.selectable_value(&mut self.transport, "usb".into(), "ADB wired").clicked() {
-                                self.transport = "usb".into();
-                            }
-                            if ui.selectable_value(&mut self.transport, "usb_tether".into(), "USB tether (beta)").clicked() {
-                                self.transport = "usb_tether".into();
-                            }
-                        });
-                        ui.separator();
-                        if self.transport.eq_ignore_ascii_case("usb") || self.transport.eq_ignore_ascii_case("adb") {
-                            ui.label("ADB wired uses `adb forward tcp:0 localabstract:opaldesk_stream`.");
-                            ui.horizontal(|ui| { ui.label("Serial"); ui.text_edit_singleline(&mut self.serial); });
-                            ui.horizontal(|ui| { ui.label("adb"); ui.text_edit_singleline(&mut self.adb_path); });
-                            if ui.button("Detect devices").clicked() {
-                                match adb::locate_adb(if self.adb_path.is_empty() { None } else { Some(&self.adb_path) })
-                                    .and_then(|adb| adb::list_devices(&adb))
-                                {
-                                    Ok(devices) => {
-                                        self.tether_status = format!("ADB devices: {}", devices.join(", "));
-                                        if devices.len() == 1 { self.serial = devices[0].clone(); }
-                                    }
-                                    Err(err) => self.error = Some(format!("{err:#}")),
-                                }
-                            }
-                        } else if self.transport.eq_ignore_ascii_case("usb_tether") || self.transport.eq_ignore_ascii_case("tether") {
-                            ui.label(egui::RichText::new("Experimental beta: connect over Android USB tethering network.").small());
-                            if ui.button("Scan USB tether").clicked() {
-                                self.tether_hosts = tether::scan(self.port);
-                                self.tether_status = if self.tether_hosts.is_empty() {
-                                    "No USB tether gateway found.".into()
-                                } else {
-                                    format!("Found {} gateway(s)", self.tether_hosts.len())
-                                };
-                                if let Some(first) = self.tether_hosts.first() {
-                                    self.host = first.host.clone();
-                                }
-                            }
-                            for device in &self.tether_hosts {
-                                let label = format!("{} · {} ({})", device.host, device.interface, device.driver);
-                                if ui.selectable_value(&mut self.host, device.host.clone(), label).clicked() {
-                                    self.host = device.host.clone();
-                                }
-                            }
-                            ui.label(&self.tether_status);
-                            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
-                            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
-                        } else {
-                            ui.label("Share host uses Wi-Fi TLS with TOFU certificate pinning.");
-                            ui.horizontal(|ui| { ui.label("Host"); ui.text_edit_singleline(&mut self.host); });
-                            ui.horizontal(|ui| { ui.label("Port"); ui.add(egui::DragValue::new(&mut self.port).range(1..=65535)); });
-                            ui.horizontal(|ui| { ui.label("PIN"); ui.text_edit_singleline(&mut self.pin); });
-                        }
-                        if ui.button("Connect").clicked() { self.connect(); self.show_connect = false; }
-                        if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
+                        self.connection_ui(ui);
                     });
                     self.connect_rect = ui.min_rect();
                 });
@@ -1201,7 +1469,7 @@ impl eframe::App for App {
             let (rw, rh) = self.remote_size;
             let pointer = ui.input(|i| i.pointer.hover_pos());
             let over_controls = pointer.map_or(false, |pos| self.over_controls(pos));
-            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls {
+            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls && !self.show_home {
                 if let Some(pos) = pointer {
                     let x = (pos.x - rect.min.x) * rw as f32 / rect.width().max(1.0);
                     let y = (pos.y - rect.min.y) * rh as f32 / rect.height().max(1.0);
