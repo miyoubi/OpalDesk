@@ -18,7 +18,7 @@ use net::Session;
 use protocol::{
     Frame, Hello, AUDIO_CONFIG, AUDIO_FRAME, CLIPBOARD_PUSH, PING, PONG, VIDEO_CONFIG, VIDEO_FRAME,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::WriteHalf;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -79,6 +79,10 @@ struct App {
     texture: Option<egui::TextureHandle>,
     first_frame_logged: bool,
     video_frames: u64,
+    texture_frames: u64,
+    push_us: u64,
+    texture_us: u64,
+    last_stats: Instant,
     remote_size: (u32, u32),
     status: String,
     error: Option<String>,
@@ -146,6 +150,10 @@ impl App {
             texture: None,
             first_frame_logged: false,
             video_frames: 0,
+            texture_frames: 0,
+            push_us: 0,
+            texture_us: 0,
+            last_stats: Instant::now(),
             remote_size: (width, height),
             status: "Disconnected".into(),
             error: None,
@@ -311,15 +319,14 @@ impl App {
                 }
                 VIDEO_FRAME => {
                     self.video_frames += 1;
-                    if self.video_frames == 1 || self.video_frames % 120 == 0 {
-                        eprintln!("OPALCAST_LINUX_VIDEO_FRAME n={} bytes={} flags={}", self.video_frames, frame.payload.len(), frame.flags);
-                    }
                     if let Some(pipeline) = self.video.as_ref() {
                         let key = frame.flags & protocol::FLAG_VIDEO_KEYFRAME != 0;
                         let inline = frame.flags & protocol::FLAG_VIDEO_CONFIG_INLINE != 0;
+                        let started = Instant::now();
                         if let Err(err) = pipeline.push(&frame.payload, key, inline) {
                             tracing::warn!("video push: {err:#}");
                         }
+                        self.push_us += started.elapsed().as_micros() as u64;
                     }
                 }
                 AUDIO_CONFIG => {
@@ -354,6 +361,7 @@ impl App {
     }
 
     fn update_texture(&mut self, ctx: &egui::Context) {
+        let started = Instant::now();
         let Some(video) = self.video.as_ref() else { return };
         let Some((w, h, rgba)) = video.pull_rgba() else { return };
         if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
@@ -368,6 +376,8 @@ impl App {
                 self.texture = Some(ctx.load_texture("opalcast-video", image, egui::TextureOptions::NEAREST));
             }
         }
+        self.texture_frames += 1;
+        self.texture_us += started.elapsed().as_micros() as u64;
     }
 
     fn schedule_reconnect(&mut self) {
@@ -464,8 +474,28 @@ impl eframe::App for App {
                 }
             }
         }
-        self.drain(12);
+        if self.session.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        self.drain(120);
         self.update_texture(ctx);
+        if std::env::var_os("OPALCAST_LINUX_STATS").is_some()
+            && self.texture_frames > 0 && self.last_stats.elapsed() >= Duration::from_secs(2) {
+            let elapsed = self.last_stats.elapsed().as_secs_f64();
+            eprintln!(
+                "OPALCAST_LINUX_STATS recv={:.1}fps decode={:.1}fps push={:.1}ms texture={:.1}ms backlog={}",
+                self.video_frames as f64 / elapsed,
+                self.texture_frames as f64 / elapsed,
+                self.push_us as f64 / self.video_frames.max(1) as f64 / 1000.0,
+                self.texture_us as f64 / self.texture_frames.max(1) as f64 / 1000.0,
+                self.frame_rx.as_ref().map_or(0, |rx| rx.len()),
+            );
+            self.video_frames = 0;
+            self.texture_frames = 0;
+            self.push_us = 0;
+            self.texture_us = 0;
+            self.last_stats = Instant::now();
+        }
 
         let key_events: Vec<_> = ctx.input(|i| i.events.clone());
         for event in key_events {

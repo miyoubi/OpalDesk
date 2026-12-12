@@ -18,17 +18,37 @@ pub struct VideoPipeline {
 impl VideoPipeline {
     pub fn new(codec: u8, width: u32, height: u32, csd: &[u8]) -> Result<Self> {
         gst::init()?;
-        let pipeline = gst::Pipeline::new();
-        let caps_name = match codec {
-            CODEC_H264 => "video/x-h264",
-            CODEC_HEVC => "video/x-h265",
+        match codec {
+            CODEC_H264 | CODEC_HEVC => {}
             other => bail!("unsupported video codec: {}", other),
+        }
+        let candidates: &[&str] = if codec == CODEC_H264 {
+            &["vah264dec", "avdec_h264"]
+        } else {
+            &["vah265dec", "libde265dec", "avdec_h265"]
         };
+        let mut last_err = None;
+        for decoder_name in candidates {
+            if gst::ElementFactory::find(decoder_name).is_none() { continue; }
+            match Self::with_decoder(decoder_name, codec, width, height, csd) {
+                Ok(pipeline) => return Ok(pipeline),
+                Err(err) => {
+                    eprintln!("OPALCAST_LINUX_DECODER_FAILED {decoder_name}: {err:#}");
+                    last_err = Some(err);
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("no video decoder available")))
+    }
+
+    fn with_decoder(decoder_name: &str, codec: u8, width: u32, height: u32, csd: &[u8]) -> Result<Self> {
+        let pipeline = gst::Pipeline::new();
+        let caps_name = if codec == CODEC_H264 { "video/x-h264" } else { "video/x-h265" };
         let src_caps = gst::Caps::builder(caps_name)
             .field("stream-format", "byte-stream")
             .field("alignment", "au")
-            .field("width", width)
-            .field("height", height)
+            .field("width", width as i32)
+            .field("height", height as i32)
             .build();
         let appsrc = gst::ElementFactory::make("appsrc")
             .property("name", "opalcast-appsrc")
@@ -39,15 +59,20 @@ impl VideoPipeline {
         let parser = gst::ElementFactory::make(
             if codec == CODEC_H264 { "h264parse" } else { "h265parse" },
         ).build()?;
-        let decoder_name = if codec == CODEC_H264 {
-            if gst::ElementFactory::find("avdec_h264").is_some() { "avdec_h264" } else { "vah264dec" }
-        } else if gst::ElementFactory::find("libde265dec").is_some() {
-            "libde265dec"
-        } else if gst::ElementFactory::find("avdec_h265").is_some() {
-            "avdec_h265"
-        } else {
-            bail!("no HEVC decoder available")
-        };
+        eprintln!("OPALCAST_LINUX_DECODER {}", decoder_name);
+        let mut decoder_caps = gst::Caps::builder(caps_name);
+        decoder_caps = decoder_caps
+            .field("stream-format", "byte-stream")
+            .field("alignment", "au")
+            .field("width", width as i32)
+            .field("height", height as i32);
+        if codec == CODEC_HEVC {
+            decoder_caps = decoder_caps.field("profile", "main").field("tier", "main");
+        }
+        let decoder_caps = decoder_caps.build();
+        let capsfilter = gst::ElementFactory::make("capsfilter")
+            .property("caps", decoder_caps)
+            .build()?;
         let decoder = gst::ElementFactory::make(decoder_name).build()?;
         let convert = gst::ElementFactory::make("videoconvert").build()?;
         let sink_caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").build();
@@ -61,8 +86,8 @@ impl VideoPipeline {
             .ok()
             .context("appsink")?;
 
-        pipeline.add_many(&[&appsrc, &parser, &decoder, &convert, &sink_element])?;
-        gst::Element::link_many(&[&appsrc, &parser, &decoder, &convert, &sink_element])?;
+        pipeline.add_many(&[&appsrc, &parser, &capsfilter, &decoder, &convert, &sink_element])?;
+        gst::Element::link_many(&[&appsrc, &parser, &capsfilter, &decoder, &convert, &sink_element])?;
         pipeline.set_state(gst::State::Playing)?;
         Ok(Self { pipeline, appsrc, appsink, csd: csd.to_vec() })
     }
