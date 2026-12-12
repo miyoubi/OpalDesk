@@ -83,6 +83,9 @@ struct App {
     video_csd: Vec<u8>,
     video_codec: u8,
     show_settings: bool,
+    show_quality: bool,
+    show_performance: bool,
+    decode_fps: f64,
     audio: Option<AudioPipeline>,
     features: FeatureState,
     input: InputEncoder,
@@ -170,6 +173,9 @@ impl App {
             video_csd: Vec::new(),
             video_codec: 0,
             show_settings: false,
+            show_quality: false,
+            show_performance: false,
+            decode_fps: 0.0,
             audio: None,
             features: FeatureState::default(),
             input: InputEncoder::new(width, height),
@@ -649,17 +655,19 @@ impl eframe::App for App {
         } else {
             self.update_texture(ctx);
         }
-        if std::env::var_os("OPALCAST_LINUX_STATS").is_some()
-            && self.texture_frames > 0 && self.last_stats.elapsed() >= Duration::from_secs(2) {
+        if self.texture_frames > 0 && self.last_stats.elapsed() >= Duration::from_secs(2) {
             let elapsed = self.last_stats.elapsed().as_secs_f64();
-            eprintln!(
-                "OPALCAST_LINUX_STATS recv={:.1}fps decode={:.1}fps push={:.1}ms texture={:.1}ms backlog={}",
-                self.video_frames as f64 / elapsed,
-                self.texture_frames as f64 / elapsed,
-                self.push_us as f64 / self.video_frames.max(1) as f64 / 1000.0,
-                self.texture_us as f64 / self.texture_frames.max(1) as f64 / 1000.0,
-                self.frame_rx.as_ref().map_or(0, |rx| rx.len()),
-            );
+            self.decode_fps = self.texture_frames as f64 / elapsed;
+            if std::env::var_os("OPALCAST_LINUX_STATS").is_some() {
+                eprintln!(
+                    "OPALCAST_LINUX_STATS recv={:.1}fps decode={:.1}fps push={:.1}ms texture={:.1}ms backlog={}",
+                    self.video_frames as f64 / elapsed,
+                    self.decode_fps,
+                    self.push_us as f64 / self.video_frames.max(1) as f64 / 1000.0,
+                    self.texture_us as f64 / self.texture_frames.max(1) as f64 / 1000.0,
+                    self.frame_rx.as_ref().map_or(0, |rx| rx.len()),
+                );
+            }
             self.video_frames = 0;
             self.texture_frames = 0;
             self.push_us = 0;
@@ -704,9 +712,13 @@ impl eframe::App for App {
                 .corner_radius(egui::CornerRadius::same(255));
             frame.show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("⠿").color(egui::Color32::GRAY));
                 ui.label(egui::RichText::new(if self.session.is_some() { "●" } else { "○" })
                     .color(if self.session.is_some() { egui::Color32::from_rgb(74, 222, 128) } else { egui::Color32::GRAY }));
-                ui.label(&self.status);
+                ui.label(egui::RichText::new(&self.status).small());
+                ui.label(egui::RichText::new(format!(
+                    "{}×{} · {:.0}fps", self.remote_size.0, self.remote_size.1, self.decode_fps
+                )).small().color(egui::Color32::LIGHT_GRAY));
                 ui.separator();
                 if ui.button("‹").clicked() {
                     let frame = InputEncoder::system(2, 0).unwrap(); self.send(frame);
@@ -714,14 +726,25 @@ impl eframe::App for App {
                 if ui.button("⌂").clicked() {
                     let frame = InputEncoder::system(1, 0).unwrap(); self.send(frame);
                 }
-                if ui.button("□").clicked() {
-                    let frame = InputEncoder::system(3, 0).unwrap(); self.send(frame);
+                ui.separator();
+                if ui.button("Apps").clicked() {
+                    self.show_settings = !self.show_settings;
+                }
+                let mode = if self.touch_mode { "Touch" } else { "Mouse" };
+                if ui.button(mode).clicked() {
+                    self.touch_mode = !self.touch_mode;
+                    self.mouse_touch_active = false;
+                    self.touch_points.clear();
+                }
+                if ui.button("Quality").clicked() {
+                    self.show_quality = !self.show_quality;
+                    self.show_settings = false;
                 }
                 ui.separator();
-                let mode = if self.touch_mode { "Touch" } else { "Mouse" };
-                if ui.button(mode).clicked() { self.touch_mode = !self.touch_mode; }
-                if ui.button("IDR").clicked() {
-                    if let Ok(frame) = uplink::request_idr() { self.send(frame); }
+                if ui.button("⌨").clicked() {
+                    self.features.ime.show = !self.features.ime.show;
+                    self.show_settings = true;
+                    self.show_quality = false;
                 }
                 let audio = if self.audio_muted { "Audio off" } else { "Audio" };
                 if ui.button(audio).clicked() {
@@ -731,10 +754,13 @@ impl eframe::App for App {
                 if ui.button("⛶").clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
                 }
+                if ui.button("Stats").clicked() { self.show_performance = !self.show_performance; }
+                ui.separator();
                 if ui.button(if self.show_settings { "Close" } else { "More" }).clicked() {
                     self.show_settings = !self.show_settings;
+                    self.show_quality = false;
                 }
-                if ui.button("Stop").clicked() {
+                if ui.button("Disconnect").clicked() {
                     let frame = InputEncoder::system(8, 0).unwrap(); self.send(frame);
                     self.session = None; self.writer = None; self.frame_rx = None; self.video = None; self.gpu_video = None; self.audio = None;
                     self.status = "Disconnected".into();
@@ -744,6 +770,51 @@ impl eframe::App for App {
             });
             self.toolbar_rect = toolbar_rect;
         });
+
+        if self.show_quality {
+            egui::Area::new(egui::Id::new("opalcast-quality"))
+                .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 56.0))
+                .show(&ctx, |ui| {
+                    let frame = egui::Frame::new()
+                        .fill(egui::Color32::from_black_alpha(235))
+                        .inner_margin(14.0)
+                        .corner_radius(egui::CornerRadius::same(20));
+                    frame.show(ui, |ui| {
+                        ui.set_min_width(360.0);
+                        ui.horizontal(|ui| {
+                            ui.heading("Quality & Resolution");
+                            if ui.button("Close").clicked() { self.show_quality = false; }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Fit window").clicked() {
+                                self.width = self.remote_size.0; self.height = self.remote_size.1;
+                                self.apply_resize();
+                            }
+                            if ui.button("1080p").clicked() {
+                                self.width = 1920; self.height = 1080; self.fps = 60; self.apply_resize();
+                            }
+                            if ui.button("2K").clicked() {
+                                self.width = 2560; self.height = 1440; self.fps = 60; self.apply_resize();
+                            }
+                            if ui.button("720p saver").clicked() {
+                                self.width = 1280; self.height = 720; self.fps = 60; self.apply_resize();
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Width"); ui.add(egui::DragValue::new(&mut self.width).range(320..=3840));
+                            ui.label("Height"); ui.add(egui::DragValue::new(&mut self.height).range(240..=2160));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("FPS"); ui.add(egui::DragValue::new(&mut self.fps).range(15..=120));
+                            ui.label("DPI"); ui.add(egui::DragValue::new(&mut self.dpi).range(96..=640));
+                        });
+                        ui.add(egui::Slider::new(&mut self.bitrate_kbps, 4_000..=100_000).text("Bitrate (kbps)"));
+                        ui.checkbox(&mut self.config.hide_cursor, "Hide local cursor");
+                        if ui.button("Apply").clicked() { self.apply_resize(); }
+                        ui.label(format!("Streaming {}×{} @ {}fps", self.width, self.height, self.fps));
+                    });
+                });
+        }
 
         if self.show_settings {
         egui::Area::new(egui::Id::new("opalcast-features"))
@@ -920,39 +991,6 @@ impl eframe::App for App {
                 }
             });
 
-            ui.collapsing("Quality & Resolution", |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Fit window").clicked() {
-                        self.width = self.remote_size.0; self.height = self.remote_size.1;
-                        self.apply_resize();
-                    }
-                    if ui.button("1080p").clicked() {
-                        self.width = 1920; self.height = 1080; self.fps = 60;
-                        self.apply_resize();
-                    }
-                    if ui.button("2K").clicked() {
-                        self.width = 2560; self.height = 1440; self.fps = 60;
-                        self.apply_resize();
-                    }
-                    if ui.button("720p saver").clicked() {
-                        self.width = 1280; self.height = 720; self.fps = 60;
-                        self.apply_resize();
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Width"); ui.add(egui::DragValue::new(&mut self.width).range(320..=3840));
-                    ui.label("Height"); ui.add(egui::DragValue::new(&mut self.height).range(240..=2160));
-                });
-                ui.horizontal(|ui| {
-                    ui.label("FPS"); ui.add(egui::DragValue::new(&mut self.fps).range(15..=120));
-                    ui.label("DPI"); ui.add(egui::DragValue::new(&mut self.dpi).range(96..=640));
-                });
-                ui.add(egui::Slider::new(&mut self.bitrate_kbps, 4_000..=100_000).text("Bitrate (kbps)"));
-                ui.checkbox(&mut self.config.hide_cursor, "Hide local cursor");
-                if ui.button("Apply").clicked() { self.apply_resize(); }
-                ui.label(format!("Streaming {}×{} @ {}fps", self.width, self.height, self.fps));
-            });
-
             ui.collapsing(self.strings.settings, |ui| {
                 ui.text_edit_singleline(&mut self.role);
                 ui.text_edit_singleline(&mut self.app_package);
@@ -970,8 +1008,36 @@ impl eframe::App for App {
         });
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            let rect = ui.available_rect_before_wrap();
+        if self.show_performance {
+            egui::Area::new(egui::Id::new("opalcast-performance"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
+                .show(&ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_black_alpha(200))
+                        .inner_margin(10.0)
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new("Performance").strong().small());
+                            ui.monospace(format!(
+                                "{}×{} · {:.0} fps\nvideo {}×{}\nbuffer {}",
+                                self.remote_size.0, self.remote_size.1, self.decode_fps,
+                                self.width, self.height,
+                                self.frame_rx.as_ref().map_or(0, |rx| rx.len()),
+                            ));
+                        });
+                });
+        }
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 7, 13)))
+            .show(ui, |ui| {
+            let available = ui.available_rect_before_wrap();
+            let (rw, rh) = self.remote_size;
+            let scale = (available.width() / rw.max(1) as f32).min(available.height() / rh.max(1) as f32);
+            let rect = egui::Rect::from_center_size(
+                available.center(),
+                egui::vec2(rw as f32 * scale, rh as f32 * scale),
+            );
             self.video_rect = rect;
             let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
             if let Some(gpu) = self.gpu_video.as_ref() {
