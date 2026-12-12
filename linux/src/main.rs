@@ -327,11 +327,14 @@ impl App {
         if text.is_none() && image.is_none() { return; }
         if let Ok(mut clipboard) = Clipboard::new() {
             if let Some(bytes) = image {
-                let _ = clipboard.set_image(arboard::ImageData {
-                    width: 1,
-                    height: 1,
-                    bytes: bytes.into(),
-                });
+                if let Ok(decoded) = image::load_from_memory(&bytes) {
+                    let rgba = decoded.to_rgba8();
+                    let _ = clipboard.set_image(arboard::ImageData {
+                        width: rgba.width() as usize,
+                        height: rgba.height() as usize,
+                        bytes: rgba.into_raw().into(),
+                    });
+                }
             } else if let Some(value) = text {
                 let _ = clipboard.set_text(value);
             }
