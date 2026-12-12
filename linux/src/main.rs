@@ -103,6 +103,8 @@ struct App {
     pointer_down: bool,
     last_pointer: Option<egui::Pos2>,
     touch_mode: bool,
+    mouse_touch_active: bool,
+    touch_events: u64,
     touch_points: Vec<(i32, f32, f32, f32)>,
     video_rect: egui::Rect,
     audio_volume: f64,
@@ -185,6 +187,8 @@ impl App {
             pointer_down: false,
             last_pointer: None,
             touch_mode: true,
+            mouse_touch_active: false,
+            touch_events: 0,
             touch_points: Vec::new(),
             video_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
             audio_volume: 1.0,
@@ -315,6 +319,10 @@ impl App {
         force: Option<f32>,
         blocked: bool,
     ) {
+        self.touch_events += 1;
+        if self.touch_events <= 5 || self.touch_events % 60 == 0 {
+            eprintln!("OPALCAST_LINUX_TOUCH id={id} phase={phase:?} pos=({:.0},{:.0}) blocked={blocked}", pos.x, pos.y);
+        }
         if blocked {
             if !self.touch_points.is_empty() {
                 let points = self.touch_points.clone();
@@ -966,18 +974,30 @@ impl eframe::App for App {
             let (rw, rh) = self.remote_size;
             let pointer = ui.input(|i| i.pointer.hover_pos());
             let over_controls = ctx.is_pointer_over_egui();
-            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls && !self.touch_mode {
+            if response.rect.contains(pointer.unwrap_or_default()) && !over_controls {
                 if let Some(pos) = pointer {
                     let x = (pos.x - rect.min.x) * rw as f32 / rect.width().max(1.0);
                     let y = (pos.y - rect.min.y) * rh as f32 / rect.height().max(1.0);
-                    if self.last_pointer != Some(pos) {
-                        if let Ok(frame) = self.input.move_abs(x, y) { self.send(frame); }
-                        self.last_pointer = Some(pos);
-                    }
                     let down = ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
-                    if down != self.pointer_down {
-                        if let Ok(frame) = self.input.button(x, y, BUTTON_PRIMARY, down) { self.send(frame); }
-                        self.pointer_down = down;
+                    if self.touch_mode {
+                        if down && !self.mouse_touch_active {
+                            self.handle_touch(0, egui::TouchPhase::Start, pos, None, false);
+                            self.mouse_touch_active = true;
+                        } else if down && self.mouse_touch_active {
+                            self.handle_touch(0, egui::TouchPhase::Move, pos, None, false);
+                        } else if !down && self.mouse_touch_active {
+                            self.handle_touch(0, egui::TouchPhase::End, pos, None, false);
+                            self.mouse_touch_active = false;
+                        }
+                    } else {
+                        if self.last_pointer != Some(pos) {
+                            if let Ok(frame) = self.input.move_abs(x, y) { self.send(frame); }
+                            self.last_pointer = Some(pos);
+                        }
+                        if down != self.pointer_down {
+                            if let Ok(frame) = self.input.button(x, y, BUTTON_PRIMARY, down) { self.send(frame); }
+                            self.pointer_down = down;
+                        }
                     }
                     let scroll = ui.input(|i| i.smooth_scroll_delta);
                     if scroll != egui::Vec2::ZERO {
@@ -986,8 +1006,14 @@ impl eframe::App for App {
                         }
                     }
                 }
-            } else if self.pointer_down {
-                self.pointer_down = false;
+            } else {
+                if self.mouse_touch_active {
+                    self.handle_touch(0, egui::TouchPhase::Cancel, pointer.unwrap_or_default(), None, true);
+                    self.mouse_touch_active = false;
+                }
+                if self.pointer_down {
+                    self.pointer_down = false;
+                }
             }
         });
     }
