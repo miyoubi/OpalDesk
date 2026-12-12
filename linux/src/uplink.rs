@@ -1,11 +1,35 @@
 //! Constructors for OpalCast uplink frames used by the parity features.
 
 use crate::protocol::{
-    Frame, CAMERA_CONFIG, FILE_OP_REQUEST, INPUT_TEXT, LIST_APPS, MEDIA_ACTION, MIC_CONFIG,
+    Frame, CAMERA_CONFIG, FILE_OP_REQUEST, FILE_TRANSFER_CHUNK, INPUT_TEXT, LIST_APPS, MEDIA_ACTION, MIC_CONFIG,
     NOTIFICATION_ACTION, REQUEST_IDR, RESIZE_CONFIG, WINDOW_ACTION, APK_INSTALL_REQUEST, CALL_ACTION,
     now_us,
 };
 use anyhow::Result;
+
+pub const CHUNK_START: u8 = 0x01;
+pub const CHUNK_DATA: u8 = 0x02;
+pub const CHUNK_END: u8 = 0x04;
+pub const CHUNK_ABORT: u8 = 0x08;
+
+pub fn file_transfer_chunk(
+    transfer_id: i32,
+    flags: u8,
+    name: &str,
+    total_size: i64,
+    data: &[u8],
+) -> Result<Frame> {
+    let mut payload = Vec::with_capacity(15 + name.len() + data.len());
+    payload.extend_from_slice(&transfer_id.to_be_bytes());
+    payload.push(flags);
+    if flags & CHUNK_START != 0 {
+        payload.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        payload.extend_from_slice(name.as_bytes());
+        payload.extend_from_slice(&total_size.to_be_bytes());
+    }
+    payload.extend_from_slice(data);
+    Frame::new(FILE_TRANSFER_CHUNK, 0, now_us(), payload)
+}
 
 pub fn list_apps() -> Result<Frame> {
     Frame::new(LIST_APPS, 0, now_us(), Vec::new())

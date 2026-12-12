@@ -16,12 +16,17 @@ pub const AUDIO_FRAME: u8 = 0x04;
 pub const DEVICE_STATE: u8 = 0x10;
 pub const CLIPBOARD_PUSH: u8 = 0x11;
 pub const AUTH_RESULT: u8 = 0x12;
+pub const FILE_TRANSFER_ACK: u8 = 0x13;
+pub const WIFI_UPGRADE_READY: u8 = 0x14;
 pub const APP_LIST: u8 = 0x15;
 pub const IME_REQUEST: u8 = 0x16;
+pub const MIC_STATE: u8 = 0x17;
+pub const CAMERA_STATE: u8 = 0x18;
 pub const NOTIFICATION_EVENT: u8 = 0x19;
 pub const MEDIA_STATE: u8 = 0x1a;
 pub const FILE_OP_RESPONSE: u8 = 0x1b;
 pub const FILE_PULL_CHUNK: u8 = 0x1c;
+pub const APK_INSTALL_STATUS: u8 = 0x1d;
 pub const CALL_STATE: u8 = 0x1e;
 pub const PONG: u8 = 0x1f;
 
@@ -127,6 +132,12 @@ pub struct Hello<'a> {
     pub transport_hint: &'a str,
     pub client_platform: &'a str,
     pub session_role: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_package: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_activity: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_user_id: Option<i32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -1,4 +1,5 @@
 mod adb;
+mod config;
 mod features;
 mod input;
 mod media;
@@ -7,6 +8,7 @@ mod protocol;
 mod uplink;
 
 use anyhow::Result;
+use arboard::Clipboard;
 use clap::Parser;
 use eframe::egui;
 use features::FeatureState;
@@ -14,7 +16,7 @@ use input::{android_keycode_egui, InputEncoder, BUTTON_PRIMARY, BUTTON_SECONDARY
 use media::{AudioPipeline, VideoPipeline};
 use net::Session;
 use protocol::{
-    Frame, Hello, AUDIO_CONFIG, AUDIO_FRAME, PING, PONG, VIDEO_CONFIG, VIDEO_FRAME,
+    Frame, Hello, AUDIO_CONFIG, AUDIO_FRAME, CLIPBOARD_PUSH, PING, PONG, VIDEO_CONFIG, VIDEO_FRAME,
 };
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -23,36 +25,36 @@ use tokio::time::timeout;
 #[derive(Parser, Debug)]
 #[command(name = "opalcast-linux")]
 struct Args {
-    #[arg(long, default_value = "192.168.1.244")]
-    host: String,
-    #[arg(long, default_value_t = protocol::DEFAULT_PORT)]
-    port: u16,
-    #[arg(long, default_value = "")]
-    pin: String,
-    #[arg(long, default_value = "")]
-    token: String,
-    #[arg(long, default_value_t = 1280)]
-    width: u32,
-    #[arg(long, default_value_t = 720)]
-    height: u32,
-    #[arg(long, default_value_t = 160)]
-    dpi: u32,
-    #[arg(long, default_value_t = 60)]
-    fps: u32,
-    #[arg(long, default_value = "hevc")]
-    codec: String,
-    #[arg(long, default_value = "wifi", help = "wifi or usb (ADB forward)")]
-    transport: String,
-    #[arg(long, default_value = "", help = "ADB device serial")]
-    serial: String,
-    #[arg(long, default_value = "", help = "path to adb binary")]
-    adb: String,
-    #[arg(long, help = "connect automatically using CLI arguments")]
-    connect: bool,
+    #[arg(long)] host: Option<String>,
+    #[arg(long)] port: Option<u16>,
+    #[arg(long)] pin: Option<String>,
+    #[arg(long)] token: Option<String>,
+    #[arg(long)] width: Option<u32>,
+    #[arg(long)] height: Option<u32>,
+    #[arg(long)] dpi: Option<u32>,
+    #[arg(long)] fps: Option<u32>,
+    #[arg(long)] codec: Option<String>,
+    #[arg(long, help = "wifi or usb (ADB forward)")] transport: Option<String>,
+    #[arg(long, help = "ADB device serial")] serial: Option<String>,
+    #[arg(long, help = "path to adb binary")] adb: Option<String>,
+    #[arg(long, help = "connect automatically using saved/CLI arguments")] connect: bool,
+    #[arg(long, help = "session role: desktop, standalone_app, app_catalog, companion")]
+    role: Option<String>,
+    #[arg(long)] app_package: Option<String>,
+    #[arg(long)] app_activity: Option<String>,
 }
 
 struct App {
     runtime: Runtime,
+    config: config::Config,
+    strings: config::Strings,
+    role: String,
+    app_package: String,
+    app_activity: String,
+    reconnecting: bool,
+    was_connected: bool,
+    reconnect_at: Option<std::time::Instant>,
+    backoff_secs: u64,
     host: String,
     port: u16,
     pin: String,
@@ -76,6 +78,7 @@ struct App {
     status: String,
     error: Option<String>,
     clipboard_draft: String,
+    app_query: String,
     file_op_draft: String,
     seq: i64,
     pointer_down: bool,
@@ -84,24 +87,50 @@ struct App {
 
 impl App {
     fn new(args: Args, runtime: Runtime) -> Self {
-        let width = args.width;
-        let height = args.height;
+        let mut cfg = config::load();
+        if let Some(v) = args.host { cfg.host = v; }
+        if let Some(v) = args.port { cfg.port = v; }
+        if let Some(v) = args.pin { cfg.pin = v; }
+        if let Some(v) = args.token { cfg.token = v; }
+        if let Some(v) = args.width { cfg.width = v; }
+        if let Some(v) = args.height { cfg.height = v; }
+        if let Some(v) = args.dpi { cfg.dpi = v; }
+        if let Some(v) = args.fps { cfg.fps = v; }
+        if let Some(v) = args.codec { cfg.codec = v; }
+        if let Some(v) = args.transport { cfg.transport = v; }
+        if let Some(v) = args.serial { cfg.serial = v; }
+        if let Some(v) = args.adb { cfg.adb_path = v; }
+        let strings = config::strings(&cfg.language);
+        let width = cfg.width;
+        let height = cfg.height;
+        let role = args.role.unwrap_or_else(|| "desktop".into());
+        let app_package = args.app_package.unwrap_or_default();
+        let app_activity = args.app_activity.unwrap_or_default();
         let auto_connect = args.connect;
         let mut app = Self {
             runtime,
-            host: args.host,
-            port: args.port,
-            pin: args.pin,
-            token: args.token,
+            config: cfg,
+            strings,
+            role,
+            app_package,
+            app_activity,
+            reconnecting: false,
+            was_connected: false,
+            reconnect_at: None,
+            backoff_secs: 2,
+            host: String::new(),
+            port: 0,
+            pin: String::new(),
+            token: String::new(),
             width,
             height,
-            dpi: args.dpi,
-            fps: args.fps,
-            codec: args.codec,
-            transport: args.transport,
-            serial: args.serial,
-            adb_path: args.adb,
-            auto_connect,
+            dpi: 0,
+            fps: 0,
+            codec: String::new(),
+            transport: String::new(),
+            serial: String::new(),
+            adb_path: String::new(),
+            auto_connect: false,
             session: None,
             video: None,
             audio: None,
@@ -112,11 +141,23 @@ impl App {
             status: "Disconnected".into(),
             error: None,
             clipboard_draft: String::new(),
+            app_query: String::new(),
             file_op_draft: r#"{"requestId":1,"op":"list","path":"/sdcard","maxDepth":1}"#.into(),
             seq: 1,
             pointer_down: false,
             last_pointer: None,
         };
+        app.host = app.config.host.clone();
+        app.port = app.config.port;
+        app.pin = app.config.pin.clone();
+        app.token = app.config.token.clone();
+        app.dpi = app.config.dpi;
+        app.fps = app.config.fps;
+        app.codec = app.config.codec.clone();
+        app.transport = app.config.transport.clone();
+        app.serial = app.config.serial.clone();
+        app.adb_path = app.config.adb_path.clone();
+        app.auto_connect = auto_connect;
         if auto_connect {
             app.connect();
         }
@@ -147,7 +188,10 @@ impl App {
             pin_code: pin.as_deref(),
             transport_hint: hint,
             client_platform: "linux",
-            session_role: "desktop",
+            session_role: &self.role,
+            app_package: if self.role.eq_ignore_ascii_case("standalone_app") && !self.app_package.is_empty() { Some(&self.app_package) } else { None },
+            app_activity: if self.role.eq_ignore_ascii_case("standalone_app") && !self.app_activity.is_empty() { Some(&self.app_activity) } else { None },
+            app_user_id: None,
         };
         let result = if use_usb {
             self.runtime.block_on(net::connect_adb(
@@ -165,6 +209,18 @@ impl App {
                 } else {
                     format!("Connected · {}", session.fingerprint)
                 };
+                self.config.host = self.host.clone();
+                self.config.port = self.port;
+                self.config.pin = self.pin.clone();
+                self.config.token = self.token.clone();
+                self.config.codec = self.codec.clone();
+                self.config.transport = self.transport.clone();
+                self.config.serial = self.serial.clone();
+                self.config.adb_path = self.adb_path.clone();
+                config::save(&self.config);
+                self.was_connected = true;
+                self.reconnect_at = None;
+                self.backoff_secs = 2;
                 self.session = Some(session);
             }
             Err(err) => {
@@ -187,7 +243,13 @@ impl App {
             });
             let frame = match read {
                 Ok(Ok(frame)) => frame,
-                _ => return,
+                Ok(Err(err)) => {
+                    tracing::warn!("stream read failed: {err}");
+                    self.session = None;
+                    self.schedule_reconnect();
+                    return;
+                }
+                Err(_) => return,
             };
             match frame.ty {
                 VIDEO_CONFIG => {
@@ -232,6 +294,9 @@ impl App {
                     if let Err(err) = self.features.accept(frame.ty, frame.flags, &frame.payload) {
                         tracing::warn!("feature frame 0x{:02x}: {err:#}", frame.ty);
                     }
+                    if frame.ty == CLIPBOARD_PUSH {
+                        self.sync_host_clipboard();
+                    }
                 }
             }
         }
@@ -249,10 +314,96 @@ impl App {
             }
         }
     }
+
+    fn schedule_reconnect(&mut self) {
+        if !self.was_connected || !self.config.auto_reconnect { return; }
+        self.reconnect_at = Some(std::time::Instant::now() + Duration::from_secs(self.backoff_secs));
+        self.backoff_secs = self.backoff_secs.saturating_mul(2).min(60);
+    }
+
+    fn sync_host_clipboard(&mut self) {
+        let text = self.features.clipboard_text.clone();
+        let image = self.features.clipboard_image.clone();
+        if text.is_none() && image.is_none() { return; }
+        if let Ok(mut clipboard) = Clipboard::new() {
+            if let Some(bytes) = image {
+                let _ = clipboard.set_image(arboard::ImageData {
+                    width: 1,
+                    height: 1,
+                    bytes: bytes.into(),
+                });
+            } else if let Some(value) = text {
+                let _ = clipboard.set_text(value);
+            }
+        }
+    }
+
+    fn send_local_clipboard(&mut self, mode: u8) {
+        let Ok(mut clipboard) = Clipboard::new() else { return };
+        if let Ok(text) = clipboard.get_text() {
+            if text.is_empty() { return; }
+            if let Ok(frame) = uplink::text(mode, self.seq, &text, false) {
+                self.send(frame);
+                self.seq += 1;
+            }
+        }
+    }
+
+    fn upload_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new().pick_file() else { return };
+        let Ok(data) = std::fs::read(&path) else { return };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("upload").to_string();
+        let transfer_id = self.seq as i32;
+        self.seq += 1;
+        let mut offset = 0usize;
+        let chunk = 64 * 1024;
+        while offset < data.len() {
+            let end = (offset + chunk).min(data.len());
+            let flags = if offset == 0 { uplink::CHUNK_START } else { 0 }
+                | if end == data.len() { uplink::CHUNK_END } else { uplink::CHUNK_DATA };
+            if let Ok(frame) = uplink::file_transfer_chunk(transfer_id, flags, &name, data.len() as i64, &data[offset..end]) {
+                self.send(frame);
+            }
+            offset = end;
+        }
+    }
+
+    fn launch_app(&mut self, pkg: &str, cls: &str, user_id: i32) {
+        self.role = "standalone_app".into();
+        self.app_package = pkg.to_string();
+        self.app_activity = cls.to_string();
+        self.session = None;
+        self.video = None;
+        self.audio = None;
+        self.status = "Launching standalone app…".into();
+        self.connect();
+    }
+
+    fn json_action(&mut self, ty: u8, value: serde_json::Value) {
+        let frame = match ty {
+            protocol::NOTIFICATION_ACTION => uplink::notification_action(&value),
+            protocol::MEDIA_ACTION => uplink::media_action(&value),
+            protocol::CALL_ACTION => uplink::call_action(&value),
+            protocol::WINDOW_ACTION => uplink::window_action(&value),
+            protocol::MIC_CONFIG => uplink::mic_config(&value),
+            protocol::CAMERA_CONFIG => uplink::camera_config(&value),
+            _ => return,
+        };
+        if let Ok(frame) = frame { self.send(frame); }
+    }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.session.is_none() && self.was_connected && self.config.auto_reconnect {
+            if let Some(at) = self.reconnect_at {
+                if std::time::Instant::now() >= at {
+                    self.reconnect_at = None;
+                    self.status = "Reconnecting…".into();
+                    self.connect();
+                }
+            }
+        }
         self.drain(12);
         self.update_texture(ctx);
 
@@ -315,52 +466,146 @@ impl eframe::App for App {
             if let Some(err) = &self.error { ui.colored_label(egui::Color32::RED, err); }
         });
 
-        egui::SidePanel::right("opalcast-features").min_width(250.0).show(ctx, |ui| {
+        egui::SidePanel::right("opalcast-features").min_width(280.0).show(ctx, |ui| {
             ui.heading("Device");
             if let Some(device) = &self.features.device {
-                ui.label(format!("{} · {}×{} @ {} {}", device.device_name, device.width, device.height, device.fps, device.device_name));
+                ui.label(format!("{} · {}×{} @ {:.0}fps · {}% battery",
+                    device.device_name, device.width, device.height, device.fps, device.battery_pct));
             } else { ui.label("No device state"); }
-            ui.separator();
-            ui.heading("Apps");
-            for app in self.features.apps.iter().take(40) {
-                ui.label(format!("{} — {}", app.label, app.pkg));
-            }
-            if self.features.apps.is_empty() { ui.label("No app list"); }
-            if ui.button("Refresh apps").clicked() {
-                if let Ok(frame) = uplink::list_apps() { self.send(frame); }
-            }
-            ui.separator();
-            ui.heading("Clipboard");
-            ui.text_edit_multiline(&mut self.clipboard_draft);
-            if ui.button("Send text").clicked() {
-                if let Ok(frame) = uplink::text(0, self.seq, &self.clipboard_draft, false) {
-                    self.send(frame); self.seq += 1;
+
+            ui.collapsing(self.strings.apps, |ui| {
+                ui.text_edit_singleline(&mut self.app_query);
+                if ui.button("Refresh apps").clicked() {
+                    if let Ok(frame) = uplink::list_apps() { self.send(frame); }
                 }
-            }
-            if let Some(text) = &self.features.clipboard_text {
-                ui.label(format!("Host clipboard: {text}"));
-            }
-            ui.separator();
-            ui.heading("Files");
-            ui.text_edit_singleline(&mut self.file_op_draft);
-            if ui.button("Send file op").clicked() {
-                if let Ok(value) = serde_json::from_str(&self.file_op_draft) {
-                    if let Ok(frame) = uplink::file_op_request(&value) { self.send(frame); }
+                let query = self.app_query.to_lowercase();
+                let apps: Vec<_> = self.features.apps.iter()
+                    .filter(|a| query.is_empty() || a.label.to_lowercase().contains(&query) || a.pkg.contains(&query))
+                    .take(60).cloned().collect();
+                for app in apps {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{} — {}", app.label, app.pkg));
+                        if ui.button("Launch").clicked() {
+                            self.launch_app(&app.pkg, &app.cls, app.user_id);
+                        }
+                    });
                 }
+            });
+
+            ui.collapsing(self.strings.clipboard, |ui| {
+                ui.text_edit_multiline(&mut self.clipboard_draft);
+                if ui.button("Send text").clicked() {
+                    if let Ok(frame) = uplink::text(0, self.seq, &self.clipboard_draft, false) {
+                        self.send(frame); self.seq += 1;
+                    }
+                }
+                if ui.button("Clipboard only").clicked() { self.send_local_clipboard(1); }
+                if ui.button("Send OS clipboard").clicked() { self.send_local_clipboard(0); }
+                if let Some(text) = &self.features.clipboard_text {
+                    ui.label(format!("Host clipboard: {text}"));
+                }
+                if self.features.clipboard_image.is_some() { ui.label("Host clipboard image received"); }
+            });
+
+            ui.collapsing(self.strings.files, |ui| {
+                ui.text_edit_singleline(&mut self.file_op_draft);
+                if ui.button("Send file op").clicked() {
+                    if let Ok(value) = serde_json::from_str(&self.file_op_draft) {
+                        if let Ok(frame) = uplink::file_op_request(&value) { self.send(frame); }
+                    }
+                }
+                if ui.button("Upload file").clicked() { self.upload_file(); }
+                if let Some(response) = &self.features.last_file_response {
+                    ui.label(format!("{}: {}", response.op, if response.ok { "ok" } else { &response.error }));
+                    for entry in response.entries.iter().take(20) {
+                        ui.label(format!("{} {}", entry.name, entry.path));
+                    }
+                }
+                for download in self.features.downloads.values() {
+                    ui.label(format!("Download {}: {} bytes", download.name, download.data.len()));
+                    if let Some(path) = &download.path { ui.label(path.display().to_string()); }
+                }
+            });
+
+            ui.collapsing(self.strings.media, |ui| {
+                let media = self.features.media.clone();
+                if let Some(media) = &media {
+                    ui.label(format!("{} — {}", media.title, media.artist));
+                    if ui.button("Previous").clicked() {
+                        self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"previous"}));
+                    }
+                    if ui.button(if media.playing { "Pause" } else { "Play" }).clicked() {
+                        self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"toggle"}));
+                    }
+                    if ui.button("Next").clicked() {
+                        self.json_action(protocol::MEDIA_ACTION, serde_json::json!({"op":"next"}));
+                    }
+                } else { ui.label("No media state"); }
+            });
+
+            ui.collapsing(self.strings.notifications, |ui| {
+                for item in self.features.notifications.iter().take(20) {
+                    ui.label(item.to_string());
+                }
+                if ui.button("Sync notifications").clicked() {
+                    self.json_action(protocol::NOTIFICATION_ACTION, serde_json::json!({"op":"sync"}));
+                }
+                if ui.button("Clear notifications").clicked() {
+                    self.json_action(protocol::NOTIFICATION_ACTION, serde_json::json!({"op":"clear_all"}));
+                }
+            });
+
+            ui.collapsing(self.strings.call, |ui| {
+                let call_state = self.features.call.clone();
+                if let Some(call) = &call_state {
+                    ui.label(format!("{} · {} · {}", call.state, call.number, call.contact_name));
+                    if ui.button("Answer").clicked() {
+                        self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":"answer"}));
+                    }
+                    if ui.button("Reject").clicked() {
+                        self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":"reject"}));
+                    }
+                    if ui.button("Hang up").clicked() {
+                        self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":"hangup"}));
+                    }
+                    if ui.button(if call.is_muted { "Unmute" } else { "Mute" }).clicked() {
+                        self.json_action(protocol::CALL_ACTION, serde_json::json!({"op":"toggle_mute"}));
+                    }
+                } else { ui.label("No active call"); }
+                if ui.button(if self.features.mic.as_ref().map(|m| m.active).unwrap_or(false) { "Mic off" } else { "Mic on" }).clicked() {
+                    let enabled = !self.features.mic.as_ref().map(|m| m.active).unwrap_or(false);
+                    self.json_action(protocol::MIC_CONFIG, serde_json::json!({"enabled":enabled,"codec":"pcm16","sampleRate":16000,"channels":1}));
+                }
+                if ui.button(if self.features.camera.as_ref().map(|c| c.active).unwrap_or(false) { "Camera off" } else { "Camera on" }).clicked() {
+                    let enabled = !self.features.camera.as_ref().map(|c| c.active).unwrap_or(false);
+                    self.json_action(protocol::CAMERA_CONFIG, serde_json::json!({"enabled":enabled}));
+                }
+            });
+
+            if self.features.ime.show {
+                ui.collapsing("IME", |ui| {
+                    ui.text_edit_singleline(&mut self.clipboard_draft);
+                    if ui.button("Commit text").clicked() {
+                        if let Ok(frame) = uplink::text(0, self.seq, &self.clipboard_draft, false) {
+                            self.send(frame); self.seq += 1;
+                        }
+                    }
+                });
             }
-            if let Some(response) = &self.features.last_file_response {
-                ui.label(format!("{}: {}", response.op, if response.ok { "ok" } else { &response.error }));
-                for entry in response.entries.iter().take(20) { ui.label(format!("{} {}", entry.name, entry.path)); }
-            }
-            ui.separator();
-            ui.heading("Media");
-            if let Some(media) = &self.features.media {
-                ui.label(format!("{} — {}", media.title, media.artist));
-            }
-            ui.heading("Notifications");
-            for item in self.features.notifications.iter().take(20) {
-                ui.label(item.to_string());
-            }
+
+            ui.collapsing(self.strings.settings, |ui| {
+                ui.text_edit_singleline(&mut self.role);
+                ui.text_edit_singleline(&mut self.app_package);
+                ui.text_edit_singleline(&mut self.app_activity);
+                ui.text_edit_singleline(&mut self.config.language);
+                ui.checkbox(&mut self.config.auto_reconnect, "Auto reconnect");
+                ui.checkbox(&mut self.config.audio_enabled, "Audio");
+                ui.checkbox(&mut self.config.otp_autocopy, "OTP auto-copy");
+                if ui.button("Save settings").clicked() {
+                    self.strings = config::strings(&self.config.language);
+                    config::save(&self.config);
+                }
+            });
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {

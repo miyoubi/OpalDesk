@@ -41,7 +41,7 @@ impl VideoPipeline {
         let sink_element = gst::ElementFactory::make("appsink")
             .property("caps", sink_caps)
             .property("sync", false)
-            .property("max-buffers", 2i32)
+            .property("max-buffers", 2u32)
             .property("drop", true)
             .build()?;
         let appsink = sink_element.clone().dynamic_cast::<gstreamer_app::AppSink>()
