@@ -542,6 +542,15 @@ public final class ExternalMouseRouter {
                     outerUniqueId = d0Uid;
                     outerPort = d0Port;
                 }
+            } else if (observedExternalDisplayId > 0 && !remoteDesktopActive
+                    && (observedExternalDisplayUniqueId == null
+                        || !observedExternalDisplayUniqueId.startsWith("virtual:"))) {
+                // A physical monitor is present. Keep host USB mice on it even when the target
+                // mode did not explicitly opt in, otherwise Android follows the top-focused
+                // VirtualDisplay and visually teleports the cursor away from app coordinates.
+                outerDisplayId = observedExternalDisplayId;
+                outerUniqueId = observedExternalDisplayUniqueId;
+                outerPort = synthesizer.getDisplayPhysicalPort(observedExternalDisplayId);
             }
 
             boolean nativeActive = absoluteCompatibility && nativeRoutingActive.getAsBoolean();
