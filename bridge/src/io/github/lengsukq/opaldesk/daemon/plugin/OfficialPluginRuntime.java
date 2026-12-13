@@ -114,7 +114,8 @@ public final class OfficialPluginRuntime {
     public static synchronized void releaseProvider(Id id) { running.remove(id); }
 
     public static boolean supportsMoonlight() {
-        return configured() && Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a");
+        if (!Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) return false;
+        return configured() || io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged();
     }
 
     private static synchronized OfficialPluginStore store() throws IOException, GeneralSecurityException {
@@ -152,8 +153,12 @@ public final class OfficialPluginRuntime {
         return pkg;
     }
 
+    /** Version reported for the Moonlight classes and native payload bundled in preview builds. */
+    private static final long BUNDLED_MOONLIGHT_VERSION = 1L;
+
     public static synchronized long moonlightVersion() {
         if (!supportsMoonlight()) return 0;
+        if (!configured()) return BUNDLED_MOONLIGHT_VERSION;
         if (cachedVersion != -1) return cachedVersion;
         try {
             OfficialPluginStore current = store();

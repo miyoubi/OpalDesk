@@ -683,9 +683,12 @@ val dexBridgeJar = tasks.register<DexBridgeJarTask>("dexBridgeJar") {
     dependsOn(compileJavaTask)
     classesDir.set(compileJavaTask.flatMap { it.destinationDirectory })
     runtimeJars.from(configurations.runtimeClasspath)
-    // Opt-in only until device interoperability has been verified; legacy builds
-    // must not acquire an NDK dependency merely to use the original cast protocol.
-    if (providers.gradleProperty("gameStreamNative").orNull == "true") {
+    // Fork default: preview builds bundle the Moonlight native library so the plugin
+    // works without a signed artifact. Official signed builds must not embed it.
+    val gameStreamNativeDefault = if (officialPluginBuild) "false" else "true"
+    val bundleGameStreamNative = providers.gradleProperty("gameStreamNative")
+        .orElse(gameStreamNativeDefault).get() == "true"
+    if (bundleGameStreamNative) {
         if (officialPluginBuild) {
             throw GradleException("Official plugin distributions must not bundle Moonlight native libraries")
         }
