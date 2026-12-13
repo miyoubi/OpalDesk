@@ -808,6 +808,23 @@ public final class OpalDeskDaemon implements Runnable {
         try { osUid = android.system.Os.getuid(); } catch (RuntimeException ignored) {}
         if (initUid != 0 && osUid != 0) return;
         try {
+            String[] originalArgs = args == null ? new String[0] : args;
+            String[] envp = System.getenv().entrySet().stream()
+                    .map(e -> e.getKey() + "=" + e.getValue())
+                    .toArray(String[]::new);
+            // Setcon is only permitted while still root. Once uid=2000, su/ksu domains
+            // refuse both a direct write and `runcon`, leaving ConnectivityManager,
+            // soft-ap and socket binding broken even though the uid is shell.
+            boolean contextWritten = writeSeLinuxCurrentContext("/proc/thread-self/attr/current")
+                    || writeSeLinuxCurrentContext("/proc/self/attr/current");
+            String seContext = readSeLinuxContextQuietly();
+            if (!contextWritten && !seContext.contains(":shell:")) {
+                String[] runconArgv = ShellReexecArgv.build(
+                        OpalDeskDaemon.class.getName(), originalArgs, true);
+                System.out.println("OPALDESK_SHELL_DOMAIN_RUCON domain=" + seContext);
+                android.system.Os.execve(runconArgv[0], runconArgv, envp);
+                throw new IllegalStateException("runcon re-exec returned");
+            }
             dropSupplementaryGroupsQuietly();
             android.system.Os.setgid(2000);
             android.system.Os.setuid(2000);
@@ -818,23 +835,20 @@ public final class OpalDeskDaemon implements Runnable {
                 System.exit(1);
                 return;
             }
-            boolean contextWritten = writeSeLinuxCurrentContext("/proc/thread-self/attr/current")
-                    || writeSeLinuxCurrentContext("/proc/self/attr/current");
-            String seContext = readSeLinuxContextQuietly();
-            boolean shellDomain = seContext.contains(":shell:") || (contextWritten && "unknown".equals(seContext));
-            System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000 ctx=" + seContext);
+            String afterDrop = readSeLinuxContextQuietly();
+            if (!afterDrop.contains(":shell:") && !(contextWritten && "unknown".equals(afterDrop))) {
+                System.err.println("OPALDESK_FATAL_SHELL_DOMAIN_LOST ctx=" + afterDrop);
+                System.exit(1);
+                return;
+            }
+            System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000 ctx=" + afterDrop);
             // app_process/ART and framework singletons can cache the UID present at
             // process initialization (notably AttributionSource on vendor ROMs).
             // Re-exec only after the verified irreversible privilege drop, so all
             // framework/Binder state is initialized as shell from the beginning.
             // exec preserves the process PID, environment and supplementary groups.
-            String[] originalArgs = args == null ? new String[0] : args;
-            String[] argv = ShellReexecArgv.build(OpalDeskDaemon.class.getName(), originalArgs, !shellDomain);
-            String[] envp = System.getenv().entrySet().stream()
-                    .map(e -> e.getKey() + "=" + e.getValue())
-                    .toArray(String[]::new);
-            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000 domain=" +
-                    (shellDomain ? "already-shell" : "runcon"));
+            String[] argv = ShellReexecArgv.build(OpalDeskDaemon.class.getName(), originalArgs, false);
+            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000 domain=shell");
             android.system.Os.execve(argv[0], argv, envp);
             // execve never returns on success. Do not fall back to a stale VM.
             throw new IllegalStateException("shell identity re-exec returned");
@@ -846,9 +860,11 @@ public final class OpalDeskDaemon implements Runnable {
 
     private static boolean writeSeLinuxCurrentContext(String attrPath) {
         try (FileOutputStream out = new FileOutputStream(attrPath)) {
-            out.write("u:r:shell:s0\0".getBytes(StandardCharsets.US_ASCII));
+            // proc attr/current expects a newline-terminated context, not a NUL byte.
+            out.write("u:r:shell:s0\n".getBytes(StandardCharsets.US_ASCII));
             return true;
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            System.err.println("OPALDESK_SETCON_FAILED " + attrPath + ": " + e);
             return false;
         }
     }

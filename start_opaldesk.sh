@@ -58,7 +58,13 @@ if [ "$(id -u 2>/dev/null)" = "0" ] && [ "${OPALDESK_PREP_ONLY:-0}" != "1" ]; th
         DAEMON_EXTRA_ARG="--root-enhance"
     fi
     export CLASSPATH="$DAEMON_JAR"
-    (setsid /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
+    # su/ksu domains deny setcon from app_process. Launch as uid 2000 in u:r:shell:s0
+    # with adb-shell groups so network/Wi-Fi/soft-ap behave like an adb-shell launch.
+    SHELL_GROUPS=""
+    for g in 1004 1007 1011 1015 1028 3001 3002 3003 3006 3009 3011; do
+        SHELL_GROUPS="$SHELL_GROUPS -G $g"
+    done
+    (setsid su -Z u:r:shell:s0 -g 2000 $SHELL_GROUPS 2000 -c "exec env CLASSPATH=$DAEMON_JAR /system/bin/app_process /data/local/tmp $DAEMON_CLASS $DAEMON_EXTRA_ARG" </dev/null >>"$LOG_DST" 2>&1 &)
     sleep 0.5
     if ! pgrep -f "$DAEMON_PAT_SHORT" >/dev/null 2>&1 && ! pgrep -f "$DAEMON_PAT_FULL" >/dev/null 2>&1; then
         nohup app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG >>"$LOG_DST" 2>&1 </dev/null &
@@ -198,21 +204,8 @@ if [ "${OPALDESK_ROOT_ENHANCE:-0}" = "1" ]; then
 fi
 
 export CLASSPATH="$DAEMON_JAR"
-CUR_CTX=$(id -Z 2>/dev/null || echo "")
-case "$CUR_CTX" in
-    *:shell:*)
-        (setsid /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
-        sleep 0.5
-        ;;
-    *)
-        (setsid runcon u:r:shell:s0 /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
-        sleep 0.5
-        if ! is_daemon_alive; then
-            (setsid /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
-            sleep 0.5
-        fi
-        ;;
-esac
+(setsid /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
+sleep 0.5
 if ! is_daemon_alive; then
     nohup app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG >>"$LOG_DST" 2>&1 </dev/null &
 fi

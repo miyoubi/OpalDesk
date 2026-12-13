@@ -413,21 +413,18 @@ object DaemonBootstrapScripts {
         val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
         val logSetup = "LOG_DST=/dev/null; " +
             "if [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then LOG_DST=$DST_LOG; fi; "
-        val plainLaunch = "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs " +
-            "</dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6"
         val launchBody = if (preserveRootGroupsDropInDaemon) {
             // Let OpalDeskDaemon.dropRootFailClosed() drop uid/gid 0->2000 internally so supplementary
             // groups (3003 inet, 3011 uhid, 1004 input) are never stripped by `su 2000` prior to exec.
-            // Enter the shell SELinux domain here too: a ksu/magisk domain keeps uid 2000 but breaks
-            // ConnectivityManager, soft-ap and socket binding (share host, Wi-Fi detection).
+            // su/ksu domains deny setcon from the Java process. Launch the daemon directly as
+            // uid 2000 in u:r:shell:s0 with adb-shell supplementary groups, so framework state
+            // starts as shell and ConnectivityManager/soft-ap/socket binding behave normally.
+            val shellGroups = listOf(1004, 1007, 1011, 1015, 1028, 3001, 3002, 3003, 3006, 3009, 3011)
+                .joinToString(" ") { "-G $it" }
             logSetup +
-                "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
-                "case \"\$CUR_CTX\" in " +
-                "*:shell:*) $plainLaunch ;; " +
-                "*) (CLASSPATH=$DST_JAR setsid runcon u:r:shell:s0 /system/bin/sh -c " +
-                "\"exec /system/bin/app_process /data/local/tmp $daemonArgs\" </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; " +
-                "if ! $aliveExpr; then $plainLaunch; fi ;; " +
-                "esac; "
+                "(setsid su -Z u:r:shell:s0 -g 2000 $shellGroups 2000 -c " +
+                "\"exec env CLASSPATH=$DST_JAR /system/bin/app_process /data/local/tmp $daemonArgs\" " +
+                "</dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; "
         } else {
             "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
                 "case \"\$CUR_CTX\" in " +
