@@ -16,7 +16,9 @@ extra["opalCastProtocolVersion"] = 2
 val pluginVerification = providers.gradleProperty("opalPluginVerification").orNull == "true"
 // All distributable hosts use the same public trust anchor, including local R builds.
 // The signing private key remains exclusively in the plugin publishing workflow.
-val pluginMode = providers.gradleProperty("officialPluginMode").orElse("official").get()
+// Fork default: bundle the plugins (notably Moonlight) into the daemon jar so local builds
+// work without downloading signed artifacts. Release CI still opts into official signed mode.
+val pluginMode = providers.gradleProperty("officialPluginMode").orElse("preview").get()
 val pinnedPluginKey = rootProject.file("plugins/official-public-key.txt").readText().trim()
 val suppliedPluginKey = providers.gradleProperty("officialPluginPublicKey").orNull.orEmpty().trim()
 require(pluginMode in setOf("official", "preview")) { "Unknown officialPluginMode: $pluginMode" }
