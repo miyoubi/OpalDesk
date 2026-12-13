@@ -217,6 +217,9 @@ public final class ExternalMouseRouter {
         if (displayId <= 0) return;
         String uid = synthesizer.getDisplayUniqueId(displayId);
         if (uid != null && uid.startsWith("virtual:")) return;
+        observedExternalDisplayId = displayId;
+        observedExternalDisplayUniqueId = uid;
+        resyncBindings(true);
         Runnable listener = this.externalDisplayAddedListener;
         if (listener != null) listener.run();
     }
