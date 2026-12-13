@@ -272,9 +272,10 @@ internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
         BridgeClient.releaseExternalMouseRoutingAsync()
         return
     }
-    val mode = AppPrefs.getMouseTarget(ctx)
     if (io.github.lengsukq.opaldesk.external.ExternalInputRescue.owns(extDisplayId)) return
-    BridgeClient.setMouseTargetAsync(mode, extDisplayId)
+    // A physical external workstation must own the host mouse regardless of a stale persisted
+    // target preference. Temporary so the user's saved choice is not overwritten.
+    BridgeClient.setTemporaryMouseTargetAsync(AppPrefs.MOUSE_TARGET_EXTERNAL, extDisplayId)
 }
 
 internal fun scheduleShellDirectLaunchFallback(
