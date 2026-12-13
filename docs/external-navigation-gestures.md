@@ -44,8 +44,11 @@ peripheral routing and desktop backdrop multi-finger gestures.
   repeat in Stage Manager.
 - Verify rotation, overscan, disconnect/reconnect, disable during swipe,
   second finger/pen, cancellation and failed/diagonal gestures.
-- Android/OEM system gestures may preempt events before this host receives
-  them; no global gesture-exclusion or OEM-specific API is used.
+- Android/OEM system gestures may preempt events before this host receives them. While an external
+  desktop is active, the daemon temporarily changes AOSP `secure navigation_mode` from gesture (2)
+  to three-button (0), then restores the saved value on session end, helper death or shutdown.
+  Shell writes first; root (`su`) is the fallback. The change is system-wide for that session, not
+  per-display, and is skipped when the device is not in gesture mode or the value cannot be read.
 
 JVM tests validate thresholds, reserved regions and default preference.
 Actual display hardware and UI interactions require physical acceptance.

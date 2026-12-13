@@ -1269,6 +1269,16 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeString(windowFrameRateCollector.collectJson(taskId, pkg));
                 return true;
             }
+            case BridgeProtocol.TX_SET_EXTERNAL_GESTURE_NAV: {
+                boolean suppress = data != null && data.dataAvail() >= 4 && data.readInt() != 0;
+                if (suppress) {
+                    io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController.INSTANCE.suppress();
+                } else {
+                    io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController.INSTANCE.restore();
+                }
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_SHUTDOWN: {
                 System.out.println("OPALDESK_SHUTDOWN_REQUESTED");
                 shutdownTrigger.run();

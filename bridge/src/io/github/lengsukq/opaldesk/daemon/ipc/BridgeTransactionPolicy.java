@@ -141,6 +141,9 @@ enum BridgeTransactionPolicy {
             case TX_HOLD_RESOURCE_RECLAIM:
             case TX_RELEASE_LOCAL_INPUT:
             case TX_PREPARE_UNINSTALL:
+            case TX_GET_DEVICE_TELEMETRY:
+            case TX_GET_WINDOW_FPS:
+            case TX_SET_EXTERNAL_GESTURE_NAV:
             case TX_SHUTDOWN:
                 return CORE;
             default:
