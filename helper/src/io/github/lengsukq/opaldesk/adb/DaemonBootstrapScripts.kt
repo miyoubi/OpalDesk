@@ -413,11 +413,21 @@ object DaemonBootstrapScripts {
         val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
         val logSetup = "LOG_DST=/dev/null; " +
             "if [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then LOG_DST=$DST_LOG; fi; "
+        val plainLaunch = "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs " +
+            "</dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6"
         val launchBody = if (preserveRootGroupsDropInDaemon) {
             // Let OpalDeskDaemon.dropRootFailClosed() drop uid/gid 0->2000 internally so supplementary
             // groups (3003 inet, 3011 uhid, 1004 input) are never stripped by `su 2000` prior to exec.
+            // Enter the shell SELinux domain here too: a ksu/magisk domain keeps uid 2000 but breaks
+            // ConnectivityManager, soft-ap and socket binding (share host, Wi-Fi detection).
             logSetup +
-                "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; "
+                "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
+                "case \"\$CUR_CTX\" in " +
+                "*:shell:*) $plainLaunch ;; " +
+                "*) (CLASSPATH=$DST_JAR setsid runcon u:r:shell:s0 /system/bin/sh -c " +
+                "\"exec /system/bin/app_process /data/local/tmp $daemonArgs\" </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; " +
+                "if ! $aliveExpr; then $plainLaunch; fi ;; " +
+                "esac; "
         } else {
             "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
                 "case \"\$CUR_CTX\" in " +

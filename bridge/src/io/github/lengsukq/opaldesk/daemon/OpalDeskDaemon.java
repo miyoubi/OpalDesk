@@ -27,6 +27,7 @@ import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController;
 import io.github.lengsukq.opaldesk.daemon.platform.RootEnhancer;
+import io.github.lengsukq.opaldesk.daemon.platform.ShellReexecArgv;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskApiAdapter;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskStackObserver;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastCompositorBridge;
@@ -817,25 +818,23 @@ public final class OpalDeskDaemon implements Runnable {
                 System.exit(1);
                 return;
             }
-            if (!writeSeLinuxCurrentContext("/proc/thread-self/attr/current")) {
-                writeSeLinuxCurrentContext("/proc/self/attr/current");
-            }
-            System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000");
+            boolean contextWritten = writeSeLinuxCurrentContext("/proc/thread-self/attr/current")
+                    || writeSeLinuxCurrentContext("/proc/self/attr/current");
+            String seContext = readSeLinuxContextQuietly();
+            boolean shellDomain = seContext.contains(":shell:") || (contextWritten && "unknown".equals(seContext));
+            System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000 ctx=" + seContext);
             // app_process/ART and framework singletons can cache the UID present at
             // process initialization (notably AttributionSource on vendor ROMs).
             // Re-exec only after the verified irreversible privilege drop, so all
             // framework/Binder state is initialized as shell from the beginning.
             // exec preserves the process PID, environment and supplementary groups.
             String[] originalArgs = args == null ? new String[0] : args;
-            String[] argv = new String[originalArgs.length + 3];
-            argv[0] = "/system/bin/app_process";
-            argv[1] = "/data/local/tmp";
-            argv[2] = OpalDeskDaemon.class.getName();
-            System.arraycopy(originalArgs, 0, argv, 3, originalArgs.length);
+            String[] argv = ShellReexecArgv.build(OpalDeskDaemon.class.getName(), originalArgs, !shellDomain);
             String[] envp = System.getenv().entrySet().stream()
                     .map(e -> e.getKey() + "=" + e.getValue())
                     .toArray(String[]::new);
-            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000");
+            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000 domain=" +
+                    (shellDomain ? "already-shell" : "runcon"));
             android.system.Os.execve(argv[0], argv, envp);
             // execve never returns on success. Do not fall back to a stale VM.
             throw new IllegalStateException("shell identity re-exec returned");

@@ -294,6 +294,8 @@ class AdbHelperLogicTest {
         assertTrue(rootPlain.contains("chown -h 2000:2000"))
         assertTrue(rootPlain.contains("su 2000 -c"))
         assertTrue(rootPlain.contains("LAUNCH_DONE"))
+        assertTrue(rootPlain.contains("runcon u:r:shell:s0"))
+        assertTrue(rootPlain.contains("CUR_CTX="))
         assertFalse(rootPlain.contains("--root-enhance"))
         assertFalse("Unstripped single quote must not appear in staged path", rootPlain.contains("a'b;id.jar"))
         assertTrue(rootPlain.contains("'/data/user/0/app/ab;id.jar'"))
