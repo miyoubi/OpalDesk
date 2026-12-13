@@ -90,6 +90,7 @@ struct App {
     show_quality: bool,
     tether_hosts: Vec<tether::UsbTetherDevice>,
     tether_status: String,
+    next_app_refresh: Instant,
     show_performance: bool,
     decode_fps: f64,
     audio: Option<AudioPipeline>,
@@ -187,6 +188,7 @@ impl App {
             show_quality: false,
             tether_hosts: Vec::new(),
             tether_status: String::new(),
+            next_app_refresh: Instant::now(),
             show_performance: false,
             decode_fps: 0.0,
             audio: None,
@@ -495,6 +497,9 @@ impl App {
                             let selected = self.home_tab == tab;
                             if ui.selectable_label(selected, tab).clicked() {
                                 self.home_tab = tab.to_string();
+                                if tab == "Apps" {
+                                    if let Ok(frame) = uplink::list_apps() { self.send(frame); }
+                                }
                             }
                         }
                         ui.separator();
@@ -975,6 +980,10 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
         self.drain(120);
+        if self.session.is_some() && std::time::Instant::now() >= self.next_app_refresh {
+            if let Ok(frame) = uplink::list_apps() { self.send(frame); }
+            self.next_app_refresh = std::time::Instant::now() + Duration::from_secs(20);
+        }
         if let Some(gpu) = self.gpu_video.as_mut() {
             match gpu.pull() {
                 Ok(true) => self.texture_frames += 1,

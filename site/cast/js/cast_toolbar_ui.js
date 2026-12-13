@@ -89,6 +89,13 @@ function bindMovableToolbar(app) {
 
 export function bindStageAndGlobalEvents(app) {
   bindMovableToolbar(app);
+  // Newly installed apps do not push an update. Refresh the catalog while connected.
+  // Browser only: Node/JSDOM tests must not keep the event loop alive.
+  if (typeof window !== 'undefined' && !app._appListRefreshTimer) {
+    app._appListRefreshTimer = setInterval(() => {
+      if (app.connected) app.sendOpalFrame(TYPE_LIST_APPS);
+    }, 20_000);
+  }
   $('cancelConnectBtn').addEventListener('click', () => {
     if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.desktop.enabled) {
       app.disconnectCast('');
