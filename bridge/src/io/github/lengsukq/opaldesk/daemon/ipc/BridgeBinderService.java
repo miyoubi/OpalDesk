@@ -44,11 +44,6 @@ public final class BridgeBinderService extends Binder {
             new io.github.lengsukq.opaldesk.daemon.util.DeviceTelemetryCollector();
     private final io.github.lengsukq.opaldesk.daemon.util.WindowFrameRateCollector windowFrameRateCollector =
             new io.github.lengsukq.opaldesk.daemon.util.WindowFrameRateCollector();
-    private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "OpalBinderHotspot");
-        t.setDaemon(true);
-        return t;
-    });
     private volatile AndroidDisplayDriver displayDriver;
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
