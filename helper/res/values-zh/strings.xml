@@ -1191,6 +1191,7 @@
     <string name="mouse_mode_native">系统原生</string>
     <string name="mouse_mode_precision">高精度调速</string>
     <string name="mouse_pointer_gain">指针速度（点击重置）</string>
+    <string name="mouse_cursor_size">虚拟光标大小</string>
     <string name="mouse_acceleration">鼠标加速度</string>
     <string name="mouse_precision_hint">在桌面移动鼠标以请求相对指针捕获；若设备不支持，将保留系统原生输入。</string>
     <string name="mouse_native_hint">使用 Android 系统指针速度，共 15 档。</string>

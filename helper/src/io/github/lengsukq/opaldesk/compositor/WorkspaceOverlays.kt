@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.github.lengsukq.opaldesk.prefs.MousePointerPrefs
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -121,10 +123,11 @@ internal fun OfflineDaemonPromptCard(
  */
 @Composable
 internal fun MacVirtualPointerCursor(positionPx: Offset) {
+    val config by MousePointerPrefs.config.collectAsState()
     Canvas(
         modifier = Modifier
             .offset { IntOffset(positionPx.x.roundToInt(), positionPx.y.roundToInt()) }
-            .size(26.dp),
+            .size(config.cursorSizeDp.dp),
     ) {
         val w = size.width
         val h = size.height

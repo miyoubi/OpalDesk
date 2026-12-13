@@ -37,6 +37,14 @@ internal fun MousePointerSettings() {
                 if (!config.precision) BridgeClient.setPointerSpeedAsync(next)
             },
         )
+        OpalText(stringResource(R.string.mouse_cursor_size), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalNumericControl(
+            value = config.cursorSizeDp,
+            range = 12f..40f,
+            defaultValue = 18f,
+            suffix = "dp", decimals = 0,
+            onCommit = { next -> MousePointerPrefs.update(ctx) { it.copy(cursorSizeDp = next) } },
+        )
         if (config.precision) {
             OpalText(stringResource(when (capture) {
                 PrecisionCaptureStatus.IDLE -> R.string.mouse_capture_idle

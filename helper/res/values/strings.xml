@@ -1191,6 +1191,7 @@
     <string name="mouse_mode_native">System native</string>
     <string name="mouse_mode_precision">High precision</string>
     <string name="mouse_pointer_gain">Pointer speed (tap to reset)</string>
+    <string name="mouse_cursor_size">Virtual cursor size</string>
     <string name="mouse_acceleration">Mouse acceleration</string>
     <string name="mouse_precision_hint">Move the mouse on the desktop to request relative pointer capture. If unavailable, system mouse input remains active.</string>
     <string name="mouse_native_hint">Uses Android system pointer speed (15 levels).</string>

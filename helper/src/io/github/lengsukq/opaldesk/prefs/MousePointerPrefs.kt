@@ -10,10 +10,12 @@ data class MousePointerConfig(
     val nativeSpeed: Float = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY,
     val gain: Float = 1f,
     val acceleration: Boolean = false,
+    val cursorSizeDp: Float = 18f,
 ) {
     fun normalized() = copy(
         nativeSpeed = nativeSpeed.takeIf { it.isFinite() }?.coerceIn(.5f, 3f) ?: AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY,
         gain = gain.takeIf { it.isFinite() }?.coerceIn(.1f, 5f) ?: 1f,
+        cursorSizeDp = cursorSizeDp.takeIf { it.isFinite() }?.coerceIn(12f, 40f) ?: 18f,
     )
 }
 
@@ -22,6 +24,7 @@ object MousePointerPrefs {
     private const val KEY_NATIVE = "mouse_native_speed"
     private const val KEY_GAIN = "mouse_precision_gain"
     private const val KEY_ACCELERATION = "mouse_precision_acceleration"
+    private const val KEY_CURSOR_SIZE = "mouse_cursor_size_dp"
     private val state = MutableStateFlow(MousePointerConfig())
     val config = state.asStateFlow()
 
@@ -31,6 +34,7 @@ object MousePointerPrefs {
             p.getFloat(KEY_NATIVE, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY),
             p.getFloat(KEY_GAIN, 1f),
             p.getBoolean(KEY_ACCELERATION, false),
+            p.getFloat(KEY_CURSOR_SIZE, 18f),
         ).normalized()
     }
 
@@ -41,6 +45,7 @@ object MousePointerPrefs {
         state.value = next
         AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_PRECISION, next.precision)
             ?.putFloat(KEY_NATIVE, next.nativeSpeed)?.putFloat(KEY_GAIN, next.gain)
-            ?.putBoolean(KEY_ACCELERATION, next.acceleration)?.apply()
+            ?.putBoolean(KEY_ACCELERATION, next.acceleration)
+            ?.putFloat(KEY_CURSOR_SIZE, next.cursorSizeDp)?.apply()
     }
 }
