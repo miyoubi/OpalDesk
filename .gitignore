@@ -60,3 +60,8 @@ scripts/watch-ci.sh
 # Verified ADB runtime staged from Google by the Windows build
 /windows/src-tauri/platform-tools/
 /windows/src-tauri/.adb-stage-*/
+
+.projectmem/events.jsonl
+.projectmem/watch.pid
+.projectmem/watch.log
+.projectmem/structure.json
