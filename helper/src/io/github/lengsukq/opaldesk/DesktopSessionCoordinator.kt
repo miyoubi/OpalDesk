@@ -173,6 +173,9 @@ internal object DesktopSessionCoordinator {
         _leaseMode.value = mode
         _phase.value = DesktopSessionPhase.ACTIVE
         OpalLogStore.i("DesktopSession", "Acquired mode=$mode generation=$token display=$remoteDisplayId")
+        if (mode == DesktopSessionMode.WIRED || mode == DesktopSessionMode.WIRELESS) {
+            BridgeClient.setExternalGestureNavigationSuppressedAsync(true)
+        }
         return true
     }
 
@@ -185,8 +188,11 @@ internal object DesktopSessionCoordinator {
 
     @Synchronized fun reclassifyLocalFallback(owner: Any) {
         if (renderer !== owner || _phase.value != DesktopSessionPhase.ACTIVE) return
+        val wasExternal = _leaseMode.value == DesktopSessionMode.WIRED ||
+            _leaseMode.value == DesktopSessionMode.WIRELESS
         lease.reclassify(owner, DesktopSessionMode.LOCAL)
         _leaseMode.value = DesktopSessionMode.LOCAL
+        if (wasExternal) BridgeClient.setExternalGestureNavigationSuppressedAsync(false)
     }
 
     @Synchronized fun resumeLocalFallback(context: Context): Boolean {
@@ -240,7 +246,10 @@ internal object DesktopSessionCoordinator {
 
     private fun clearReleased(owner: Any?, old: DesktopRenderGrant) {
         if (owner == null || renderer !== owner || grant !== old) return
+        val wasExternal = _leaseMode.value == DesktopSessionMode.WIRED ||
+            _leaseMode.value == DesktopSessionMode.WIRELESS
         lease.release(owner)
+        if (wasExternal) BridgeClient.setExternalGestureNavigationSuppressedAsync(false)
         completeWindowSurfaceRelease(old)
         localEpoch++
         renderer = null

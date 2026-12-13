@@ -149,7 +149,7 @@ public final class BridgeBinderService extends Binder {
             System.err.println("OPALDESK_BINDER_REJECTED uid=" + callerUid + " code=" + code);
             throw new SecurityException("Untrusted OpalDesk caller uid=" + callerUid);
         }
-        if (code >= 10 && code <= BridgeProtocol.TX_GET_WINDOW_FPS) {
+        if (code >= 10 && code <= BridgeProtocol.TX_SET_EXTERNAL_GESTURE_NAV) {
             if (data == null) return false;
             data.enforceInterface(BridgeProtocol.BINDER_DESC);
         }
@@ -1381,6 +1381,16 @@ public final class BridgeBinderService extends Binder {
                 int taskId = data != null && data.dataAvail() >= 4 ? data.readInt() : -1;
                 String pkg = data != null && data.dataAvail() > 0 ? data.readString() : "";
                 if (reply != null) reply.writeString(windowFrameRateCollector.collectJson(taskId, pkg));
+                return true;
+            }
+            case BridgeProtocol.TX_SET_EXTERNAL_GESTURE_NAV: {
+                boolean suppress = data != null && data.dataAvail() >= 4 && data.readInt() != 0;
+                if (suppress) {
+                    io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController.INSTANCE.suppress();
+                } else {
+                    io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController.INSTANCE.restore();
+                }
+                if (reply != null) reply.writeInt(1);
                 return true;
             }
             case BridgeProtocol.TX_SHUTDOWN: {

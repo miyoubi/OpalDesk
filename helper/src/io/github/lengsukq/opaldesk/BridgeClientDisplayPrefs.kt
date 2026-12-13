@@ -805,3 +805,18 @@ internal fun BridgeClient.notifyBridgeImeEventAsyncImpl(
         }
     }
 }
+
+/** Suppresses system gesture navigation for the duration of an external desktop session. */
+internal fun BridgeClient.setExternalGestureNavigationSuppressedAsync(suppress: Boolean) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        runCatching {
+            transact(
+                svc,
+                BridgeProtocol.Tx.SET_EXTERNAL_GESTURE_NAV,
+                oneway = false,
+                writeArgs = { it.writeInt(if (suppress) 1 else 0) },
+            ) { it.readInt() != 0 }
+        }
+    }
+}

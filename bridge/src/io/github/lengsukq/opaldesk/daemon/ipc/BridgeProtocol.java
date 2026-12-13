@@ -157,6 +157,7 @@ public final class BridgeProtocol {
     public static final int TX_AUTOMATION_TAP = 67;
     public static final int TX_GET_DEVICE_TELEMETRY = 106;
     public static final int TX_GET_WINDOW_FPS = 107;
+    public static final int TX_SET_EXTERNAL_GESTURE_NAV = 108;
     public static final int TX_SHUTDOWN = 99;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----

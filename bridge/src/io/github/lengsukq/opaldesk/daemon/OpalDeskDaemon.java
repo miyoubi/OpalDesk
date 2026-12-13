@@ -24,6 +24,7 @@ import io.github.lengsukq.opaldesk.daemon.ipc.DaemonControlSocket;
 import io.github.lengsukq.opaldesk.daemon.ipc.HelperClientBridge;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
+import io.github.lengsukq.opaldesk.daemon.platform.ExternalGestureNavController;
 import io.github.lengsukq.opaldesk.daemon.platform.RootEnhancer;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskApiAdapter;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskStackObserver;
@@ -303,6 +304,7 @@ public final class OpalDeskDaemon implements Runnable {
                 }
             } catch (RuntimeException ignored) {
             }
+            ExternalGestureNavController.INSTANCE.restoreAll();
             betaPeripheralRouter.shutdown();
             compositor.detachAllClientSurfaces();
             mouseRouter.releaseToLocal();
@@ -742,6 +744,10 @@ public final class OpalDeskDaemon implements Runnable {
         }
         try {
             displayDriver.shutdown();
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            ExternalGestureNavController.INSTANCE.restoreAll();
         } catch (RuntimeException ignored) {
         }
         try {

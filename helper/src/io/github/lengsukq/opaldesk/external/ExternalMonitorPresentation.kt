@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.setExternalGestureNavigationSuppressedAsync
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -48,7 +50,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
@@ -360,11 +361,13 @@ class ExternalMonitorPresentation(
     override fun onStart() {
         super.onStart()
         ownLifecycle.onResume()
+        BridgeClient.setExternalGestureNavigationSuppressedAsync(true)
     }
 
     override fun onStop() {
         rootContainer?.releasePrecisionPointer()
         ownLifecycle.onStop()
+        BridgeClient.setExternalGestureNavigationSuppressedAsync(false)
         super.onStop()
     }
 
@@ -373,6 +376,7 @@ class ExternalMonitorPresentation(
         rootContainer = null
         composeView = null
         ownLifecycle.onDestroy()
+        BridgeClient.setExternalGestureNavigationSuppressedAsync(false)
         super.dismiss()
     }
 
