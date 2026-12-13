@@ -262,6 +262,9 @@ internal fun OpalCompositorWorkspace(
             if (status.connected) {
                 BridgeClient.fetchInputBindingsAsync()
             }
+        }
+        val catalogRevision by AppCatalogRepository.revision.collectAsState()
+        LaunchedEffect(status.connected, catalogRevision) {
             ui.allApps = AppCatalogRepository.loadLaunchableApps(ctx, forceReload = status.connected)
             scope.launch(Dispatchers.IO) { AppCatalogRepository.prewarmIcons(ctx, ui.allApps) }
         }

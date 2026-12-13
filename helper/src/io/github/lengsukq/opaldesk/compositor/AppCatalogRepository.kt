@@ -1,7 +1,9 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -10,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -20,6 +23,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
@@ -51,6 +55,48 @@ object AppCatalogRepository {
     @Volatile
     private var cachedWithDaemonSecondary: Boolean = false
 
+    val revision = MutableStateFlow(0L)
+
+    @Volatile
+    private var receiverRegistered = false
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            invalidateForPackage(intent?.data?.schemeSpecificPart)
+        }
+    }
+
+    internal fun invalidateForPackage(pkg: String?) {
+        cachedApps = emptyList()
+        if (!pkg.isNullOrEmpty()) {
+            for (key in iconCache.snapshot().orEmpty().keys) {
+                if (AppProfileKey.parse(key).first == pkg) iconCache.remove(key)
+            }
+        }
+        revision.value++
+    }
+
+    @Synchronized
+    private fun observePackageChanges(ctx: Context) {
+        if (receiverRegistered) return
+        val appCtx = ctx.applicationContext ?: return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        receiverRegistered = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                appCtx.registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                appCtx.registerReceiver(packageReceiver, filter)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     fun formatProfileBadge(ctx: Context, profileType: String, userId: Int): String {
         if (userId <= 0) return ""
         return when (AppProfileKey.normalizeProfileType(profileType, userId)) {
@@ -62,6 +108,7 @@ object AppCatalogRepository {
     }
 
     suspend fun loadLaunchableApps(ctx: Context, forceReload: Boolean = false): List<InstalledAppEntry> {
+        observePackageChanges(ctx)
         val daemonReady = BridgeClient.isBinderAliveFast()
         if (!forceReload && cachedApps.isNotEmpty() && (!daemonReady || cachedWithDaemonSecondary)) {
             return cachedApps
