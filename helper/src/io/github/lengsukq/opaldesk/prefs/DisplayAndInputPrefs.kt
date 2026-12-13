@@ -32,6 +32,7 @@ internal object DisplayAndInputPrefs {
     private const val KEY_THEME_MODE = "appearance_theme_mode"
     private const val KEY_MOUSE_TARGET = "physical_mouse_target"
     private const val KEY_WIRED_STABILITY_COMPAT = "wired_stability_compat_v1"
+    private const val KEY_EXTERNAL_NAV_BAR_HIDDEN = "external_nav_bar_hidden_v1"
     private const val KEY_DOCK_VISIBLE = "dock_visible_v1"
     private const val KEY_TOP_BAR_VISIBLE = "top_bar_visible_v1"
     private const val KEY_DOCK_OPACITY = "dock_opacity_v1"
@@ -75,9 +76,17 @@ internal object DisplayAndInputPrefs {
     private val _wiredStabilityCompatibilityFlow = MutableStateFlow(false)
     val wiredStabilityCompatibilityFlow: StateFlow<Boolean> = _wiredStabilityCompatibilityFlow.asStateFlow()
 
+    private val _externalNavBarHiddenFlow = MutableStateFlow(false)
+    val externalNavBarHiddenFlow: StateFlow<Boolean> = _externalNavBarHiddenFlow.asStateFlow()
+
     fun setWiredStabilityCompatibility(ctx: Context?, enabled: Boolean) {
         AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_WIRED_STABILITY_COMPAT, enabled)?.apply()
         _wiredStabilityCompatibilityFlow.value = enabled
+    }
+
+    fun setExternalNavBarHidden(ctx: Context?, enabled: Boolean) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_EXTERNAL_NAV_BAR_HIDDEN, enabled)?.apply()
+        _externalNavBarHiddenFlow.value = enabled
     }
 
     private val _desktopShortcutsFlow = MutableStateFlow(DEFAULT_PINNED)
@@ -152,6 +161,7 @@ internal object DisplayAndInputPrefs {
 
     fun hydrate(p: SharedPreferences) {
         _wiredStabilityCompatibilityFlow.value = p.getBoolean(KEY_WIRED_STABILITY_COMPAT, false)
+        _externalNavBarHiddenFlow.value = p.getBoolean(KEY_EXTERNAL_NAV_BAR_HIDDEN, false)
         _themeModeFlow.value = p.getInt(KEY_THEME_MODE, AppPrefs.THEME_LIGHT)
             .coerceIn(AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK)
         _wallpaperPresetFlow.value = p.getInt(KEY_WALLPAPER_PRESET, 0).coerceIn(0, 3)

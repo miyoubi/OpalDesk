@@ -66,6 +66,10 @@ object AppPrefs {
     val forcePhoneSpeakerFlow: StateFlow<Boolean> = CastAndCompanionPrefs.forcePhoneSpeakerFlow
     val preferLocalAudioFlow: StateFlow<Boolean> = CastAndCompanionPrefs.preferLocalAudioFlow
     val wiredStabilityCompatibilityFlow: StateFlow<Boolean> = DisplayAndInputPrefs.wiredStabilityCompatibilityFlow
+    val externalNavBarHiddenFlow: StateFlow<Boolean> = DisplayAndInputPrefs.externalNavBarHiddenFlow
+
+    fun setExternalNavBarHidden(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setExternalNavBarHidden(ctx, enabled)
     fun setWiredStabilityCompatibility(ctx: Context?, enabled: Boolean) = DisplayAndInputPrefs.setWiredStabilityCompatibility(ctx, enabled)
     fun isWiredStabilityCompatibilityEnabled(ctx: Context?): Boolean {
         hydrateFlows(ctx)

@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.Surface
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -153,6 +155,12 @@ class ExternalMonitorPresentation(
             applyPreferredRefreshRate(BridgeClient.statusFlow.value.targetFps)
 
             WindowCompat.setDecorFitsSystemWindows(win, false)
+            if (io.github.lengsukq.opaldesk.prefs.AppPrefs.externalNavBarHiddenFlow.value) {
+                win.insetsController?.let { controller ->
+                    controller.hide(WindowInsets.Type.navigationBars() or WindowInsets.Type.systemGestures())
+                    controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
             val decor = win.decorView
             decor.setViewTreeLifecycleOwner(ownLifecycle)
             decor.setViewTreeViewModelStoreOwner(ownLifecycle)

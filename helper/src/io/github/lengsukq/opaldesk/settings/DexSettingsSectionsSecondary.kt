@@ -56,6 +56,7 @@ internal fun DexAudioSettingsSection(
 
     val canUseRootCamera = status.connected && status.rootEnhanced
     val effectiveCamera = canUseRootCamera && remoteCameraEnabled
+    val hideExternalNavBar by AppPrefs.externalNavBarHiddenFlow.collectAsState()
 
     // 1. Audio Output & Cast Mute Routing
     DexSettingsGroupCard(
@@ -115,6 +116,22 @@ internal fun DexAudioSettingsSection(
                     return@OpalSwitchRow
                 }
                 bridge.setRemoteMediaConfigAsync(ctx, remoteMicEnabled, enabled)
+            },
+        )
+        OpalSwitchRow(
+            title = stringResource(R.string.external_nav_bar_hide_title),
+            subtitle = if (canUseRootCamera) "" else (if (isZh) "需开启 Root 增强" else "Requires Root enhancement"),
+            checked = canUseRootCamera && hideExternalNavBar,
+            onCheckedChange = { enabled ->
+                if (!canUseRootCamera) {
+                    Toast.makeText(
+                        ctx,
+                        if (isZh) "需要启用 Root 增强模式才能隐藏外接屏幕导航栏" else "Root enhancement required to hide external navigation bar",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@OpalSwitchRow
+                }
+                AppPrefs.setExternalNavBarHidden(ctx, enabled)
             },
         )
     }

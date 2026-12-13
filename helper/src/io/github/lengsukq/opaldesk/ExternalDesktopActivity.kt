@@ -11,6 +11,8 @@ import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -228,6 +230,17 @@ class ExternalDesktopActivity : ComponentActivity() {
         } else initializeDesktop()
     }
 
+    /** Hides system navigation chrome for this external-display window only. */
+    private fun applyExternalNavBarVisibility() {
+        val controller = window?.insetsController ?: return
+        if (AppPrefs.externalNavBarHiddenFlow.value) {
+            controller.hide(WindowInsets.Type.navigationBars() or WindowInsets.Type.systemGestures())
+            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsets.Type.navigationBars())
+        }
+    }
+
     private fun initializeDesktop() {
         val launchDisplay = display
         val launchDisplayId = launchDisplay?.displayId ?: Display.DEFAULT_DISPLAY
@@ -269,6 +282,10 @@ class ExternalDesktopActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         AppPrefs.hydrateFlows(applicationContext)
+        applyExternalNavBarVisibility()
+        lifecycleScope.launch {
+            AppPrefs.externalNavBarHiddenFlow.collect { applyExternalNavBarVisibility() }
+        }
         BridgeService.sUserStopping = false
         BridgeService.ensureStarted(this)
         BridgeClient.requestBinder(this)
