@@ -95,6 +95,8 @@ fun CompositorWindowFrameNode(
     onOpenGamepadMapping: ((String) -> Unit)? = null,
     gamepadEditorOpen: Boolean = false,
     onCloseGamepadEditor: () -> Unit = {},
+    gamepadHudEnabled: Boolean = false,
+    onToggleGamepadHud: () -> Unit = {},
     onOpenHeaderMenu: (WindowHeaderMenuRequest) -> Unit = {},
     onStageDrop: (Offset) -> Boolean = { false },
     onStageHover: (Offset?) -> Boolean = { false },
@@ -558,6 +560,11 @@ fun CompositorWindowFrameNode(
                                         cur.copy(enabled = true, enabledApps = apps)
                                     }
                                 })
+                                add(WindowHeaderAction(
+                                    if (gamepadHudEnabled) "Hide Gamepad HUD" else "Show Gamepad HUD",
+                                    selected = gamepadHudEnabled,
+                                    icon = WindowMenuIcon.PIN,
+                                ) { onToggleGamepadHud() })
                                 add(WindowHeaderAction("Gamepad Mapping", dividerBefore = true, icon = WindowMenuIcon.PIN) {
                                     onOpenGamepadMapping?.invoke(currentWin.pkg)
                                 })
@@ -656,6 +663,12 @@ fun CompositorWindowFrameNode(
                         windowWidth = currentWin.contentWidth,
                         windowHeight = currentWin.contentHeight,
                         isFullscreen = currentWin.isFullscreen,
+                    )
+                }
+                if (gamepadHudEnabled && !gamepadEditorOpen) {
+                    io.github.lengsukq.opaldesk.ui.GamepadHudOverlay(
+                        packageName = currentWin.pkg,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 if (gamepadEditorOpen) {

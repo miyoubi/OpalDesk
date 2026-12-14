@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,13 +26,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.fetchGamepadState
 import io.github.lengsukq.opaldesk.setGamepadSuspendedAsync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import io.github.lengsukq.opaldesk.gamepad.AimCurve
 import io.github.lengsukq.opaldesk.gamepad.CameraMode
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonConfig
@@ -38,14 +48,15 @@ import io.github.lengsukq.opaldesk.gamepad.GamepadButtonRole
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonType
 import io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository
 import java.util.UUID
+import kotlin.math.roundToInt
 
-private val GAMEPAD_KEYS = listOf(
+internal val GAMEPAD_KEYS = listOf(
     "BUTTON_A", "BUTTON_B", "BUTTON_X", "BUTTON_Y", "BUTTON_L1", "BUTTON_R1",
     "TRIGGER_L2", "TRIGGER_R2", "BUTTON_START", "BUTTON_SELECT", "HAT_UP", "HAT_DOWN",
     "HAT_LEFT", "HAT_RIGHT", "BUTTON_PADDLE1", "BUTTON_PADDLE2", "BUTTON_PADDLE3", "BUTTON_PADDLE4",
 )
 private val MODES = listOf("Hold", "Tap", "Rapid fire")
-private val ROLE_LABELS = listOf("Normal", "Reload", "Fire", "ADS", "Aim", "Anti-recoil", "Strafe", "Switch profile")
+private val ROLE_LABELS = listOf("Normal", "Reload", "Fire", "ADS", "Aim", "Anti", "Strafe", "Switch")
 private val GRID_STEPS = 10
 
 /** Transparent window overlay: the live app remains visible behind the grid and button markers. */
@@ -60,9 +71,14 @@ internal fun GamepadMappingEditor(
     val profiles by GamepadMappingRepository.profiles.collectAsState()
     val profile = profiles[packageName]
     var selectedId by remember(packageName) { mutableStateOf<String?>(null) }
-    var comboModifier by remember(packageName) { mutableStateOf(GAMEPAD_KEYS[4]) }
-    var comboTrigger by remember(packageName) { mutableStateOf(GAMEPAD_KEYS[0]) }
     var area by remember(packageName) { mutableStateOf(IntSize.Zero) }
+    var gamepadState by remember { mutableStateOf("{}") }
+    LaunchedEffect(windowId) {
+        while (true) {
+            gamepadState = withContext(Dispatchers.IO) { BridgeClient.fetchGamepadState() }
+            delay(80L)
+        }
+    }
 
     if (profile == null) return
     DisposableEffect(windowId) {
@@ -74,42 +90,40 @@ internal fun GamepadMappingEditor(
         GamepadMappingRepository.update(ctx, packageName) { block(it); it }
     }
 
+    val held = runCatching { JSONObject(gamepadState).optString("held", "") }
+        .getOrDefault("").split(',').map { it.trim() }.toSet()
     Box(modifier.fillMaxSize()) {
         Canvas(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { area = it.size }
-                .pointerInput(packageName, "tap") {
-                    detectTapGestures { pos ->
-                        val w = area.width.coerceAtLeast(1)
-                        val h = area.height.coerceAtLeast(1)
-                        val hit = profile.buttons.firstOrNull { b ->
-                            val dx = (b.x * w - pos.x) / (b.radius * h).coerceAtLeast(12f)
-                            val dy = (b.y * h - pos.y) / (b.radius * h).coerceAtLeast(12f)
-                            dx * dx + dy * dy <= 1f
-                        }
-                        selectedId = hit?.id
-                    }
-                }
-                .pointerInput(packageName, "drag") {
-                    detectDragGestures { change, drag ->
-                        val w = area.width.coerceAtLeast(1)
-                        val h = area.height.coerceAtLeast(1)
-                        val pos = change.position
-                        val target = profile.buttons.firstOrNull { b ->
-                            val dx = (b.x * w - pos.x) / (b.radius * h).coerceAtLeast(12f)
-                            val dy = (b.y * h - pos.y) / (b.radius * h).coerceAtLeast(12f)
-                            dx * dx + dy * dy <= 1.4f
-                        }
-                        if (target != null) {
-                            change.consume()
-                            selectedId = target.id
-                            GamepadMappingRepository.update(ctx, packageName) { p ->
-                                p.buttons.firstOrNull { it.id == target.id }?.let { b ->
-                                    b.x = (b.x + drag.x / w).coerceIn(0f, 1f)
-                                    b.y = (b.y + drag.y / h).coerceIn(0f, 1f)
-                                }
-                                p
+                .pointerInput(packageName) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            down.consume()
+                            val w = area.width.coerceAtLeast(1)
+                            val h = area.height.coerceAtLeast(1)
+                            val target = profile.buttons.firstOrNull { b ->
+                                val r = (b.radius * h).coerceAtLeast(18f)
+                                val dx = b.x * w - down.position.x
+                                val dy = b.y * h - down.position.y
+                                dx * dx + dy * dy <= r * r * 1.8f
+                            }
+                            if (target != null) {
+                                selectedId = target.id
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.pressed } ?: break
+                                    change.consume()
+                                    val nx = (change.position.x / w).coerceIn(0f, 1f)
+                                    val ny = (change.position.y / h).coerceIn(0f, 1f)
+                                    edit { p ->
+                                        p.buttons.firstOrNull { it.id == target.id }?.let { b ->
+                                            b.x = nx; b.y = ny
+                                        }
+                                    }
+                                } while (true)
                             }
                         }
                     }
@@ -126,11 +140,25 @@ internal fun GamepadMappingEditor(
             profile.buttons.forEach { b ->
                 val center = Offset(b.x * w, b.y * h)
                 val r = (b.radius * h).coerceAtLeast(12f)
-                val active = b.id == selectedId
-                val accent = if (active) Color(0xFF3B82F6) else Color(0xFF34D399)
+                val pressed = held.contains(b.gamepadButton) || held.contains(b.gamepadKey)
+                val active = b.id == selectedId || pressed
+                val accent = if (pressed) Color(0xFFFF9800) else if (active) Color(0xFF3B82F6) else Color(0xFF34D399)
                 drawCircle(color = accent.copy(alpha = 0.35f), radius = r, center = center)
                 drawCircle(color = accent, radius = r, center = center, style = Stroke(width = 2f))
             }
+        }
+        profile.buttons.forEach { b ->
+            OpalText(
+                text = b.gamepadButton.removePrefix("BUTTON_").removePrefix("TRIGGER_").removePrefix("HAT_"),
+                fontSize = 9.sp,
+                color = Color.White,
+                modifier = Modifier.offset {
+                    IntOffset(
+                        (b.x * area.width - 30).roundToInt(),
+                        (b.y * area.height - 6).roundToInt(),
+                    )
+                },
+            )
         }
 
         OpalGlassCard(
@@ -141,7 +169,10 @@ internal fun GamepadMappingEditor(
                 .pointerInput(Unit) { },
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     OpalText("Gamepad mapping", fontSize = 14.sp)
@@ -207,21 +238,6 @@ internal fun GamepadMappingEditor(
                     OpalSegmentedRow(options = ROLE_LABELS, selectedIndex = selected.role.ordinal,
                         onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.role = GamepadButtonRole.entries[idx]; p } })
-                    OpalTextInput(value = selected.gamepadButton, onValueChange = { text ->
-                        GamepadMappingRepository.update(ctx, packageName) { p ->
-                            p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = text.trim().uppercase(); p }
-                    }, placeholder = "Gamepad key or MOD+TRIGGER combo")
-                    OpalText("Combo learning", fontSize = 11.sp, color = OpalPalette.TextSecondary)
-                    OpalSegmentedRow(options = GAMEPAD_KEYS.take(10),
-                        selectedIndex = GAMEPAD_KEYS.indexOf(comboModifier).coerceAtLeast(0),
-                        onSelect = { comboModifier = GAMEPAD_KEYS[it] })
-                    OpalSegmentedRow(options = GAMEPAD_KEYS.take(10),
-                        selectedIndex = GAMEPAD_KEYS.indexOf(comboTrigger).coerceAtLeast(0),
-                        onSelect = { comboTrigger = GAMEPAD_KEYS[it] })
-                    OpalButton("Set combo", {
-                        val key = "$comboModifier+$comboTrigger"
-                        edit { p -> p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = key }
-                    }, compact = true, filled = false)
                     OpalNumericControl(value = selected.radius, range = 0.02f..0.2f, defaultValue = 0.05f,
                         decimals = 2, onCommit = { v -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.radius = v; p } })
@@ -307,6 +323,34 @@ internal fun GamepadMappingEditor(
                     onCheckedChange = { v -> edit { it.settings.exclusiveController = v } })
                 OpalButton("Done", onDismiss, compact = true)
             }
+        }
+    }
+}
+
+/** Non-interactive button overlay shown on the app while gamepad mapping is active. */
+@Composable
+internal fun GamepadHudOverlay(packageName: String, modifier: Modifier = Modifier) {
+    val profiles by GamepadMappingRepository.profiles.collectAsState()
+    val profile = profiles[packageName] ?: return
+    var state by remember { mutableStateOf("{}") }
+    LaunchedEffect(packageName) {
+        while (true) {
+            state = withContext(Dispatchers.IO) { BridgeClient.fetchGamepadState() }
+            delay(80L)
+        }
+    }
+    val held = runCatching { JSONObject(state).optString("held", "") }
+        .getOrDefault("").split(',').map { it.trim() }.toSet()
+    Canvas(modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        profile.buttons.forEach { b ->
+            val center = Offset(b.x * w, b.y * h)
+            val r = (b.radius * h).coerceAtLeast(12f)
+            val active = held.contains(b.gamepadButton) || held.contains(b.gamepadKey)
+            val color = if (active) Color(0xFFFF9800) else Color(0xFF34D399)
+            drawCircle(color = color.copy(alpha = if (active) 0.55f else 0.25f), radius = r, center = center)
+            drawCircle(color = color, radius = r, center = center, style = Stroke(width = 2f))
         }
     }
 }

@@ -45,6 +45,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         }
     var allApps by mutableStateOf<List<InstalledAppEntry>>(emptyList())
     var gamepadEditorPkg by mutableStateOf<String?>(null)
+    var gamepadHudEnabled by mutableStateOf(false)
     var lastSpotlightTogglePulse by mutableLongStateOf(initialSpotlightPulse)
     var showSpotlight by mutableStateOf(false)
     var desktopDropGrid by mutableStateOf<io.github.lengsukq.opaldesk.widgets.DesktopDropGrid?>(null)

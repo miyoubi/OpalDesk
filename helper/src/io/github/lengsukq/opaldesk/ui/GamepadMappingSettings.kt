@@ -76,22 +76,13 @@ internal fun GamepadMappingSettings() {
         OpalText("Gamepad test", fontSize = 12.5.sp)
         OpalText("Connected: ${connectedPads.joinToString().ifEmpty { "none" }}", fontSize = 11.sp,
             color = OpalPalette.TextSecondary)
+        GamepadTestPanel(gamepadState)
         val state = runCatching { JSONObject(gamepadState) }.getOrNull()
         if (state != null) {
-            OpalText("Sticks  L ${state.optDouble("lx", 0.0)} / ${state.optDouble("ly", 0.0)}   " +
-                "R ${state.optDouble("rx", 0.0)} / ${state.optDouble("ry", 0.0)}", fontSize = 10.sp,
-                color = OpalPalette.TextSecondary)
-            OpalText("Held: ${state.optString("held", "-")}  LT ${state.optBoolean("lt")}  RT ${state.optBoolean("rt")}",
-                fontSize = 10.sp, color = OpalPalette.TextSecondary)
-            OpalText("Reader ${state.optBoolean("reader")}  nodes ${state.optInt("nodes")}  events ${state.optInt("events")}",
-                fontSize = 10.sp, color = OpalPalette.TextSecondary)
-            val held = state.optString("held", "").split(',').map { it.trim() }.toSet()
-            profiles.values.forEach { p ->
-                val active = p.buttons.filter { held.contains(it.gamepadButton) || held.contains(it.gamepadKey) }
-                OpalText("${p.label}: ${active.size}/${p.buttons.size} active" +
-                    if (active.isNotEmpty()) " · ${active.joinToString { it.label }}" else "",
-                    fontSize = 10.sp, color = OpalPalette.TextSecondary)
-            }
+            OpalText(
+                "Reader ${state.optBoolean("reader")}  nodes ${state.optInt("nodes")}  events ${state.optInt("events")}",
+                fontSize = 10.sp, color = OpalPalette.TextSecondary,
+            )
         }
         OpalText("Gamepad mappings (${added.size} selected)", fontSize = 12.5.sp)
         OpalText("Each app has its own buttons and camera settings.", fontSize = 11.sp,

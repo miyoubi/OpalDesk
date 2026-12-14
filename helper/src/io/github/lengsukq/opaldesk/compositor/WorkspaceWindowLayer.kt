@@ -249,6 +249,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     },
                     gamepadEditorOpen = ui.gamepadEditorPkg == win.pkg,
                     onCloseGamepadEditor = { ui.gamepadEditorPkg = null },
+                    gamepadHudEnabled = ui.gamepadHudEnabled,
+                    onToggleGamepadHud = { ui.gamepadHudEnabled = !ui.gamepadHudEnabled },
                     onOpenHeaderMenu = ui::openWindowHeaderMenu,
                     stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
                     onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({
