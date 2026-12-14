@@ -312,6 +312,7 @@ fun WindowSurfaceHost(
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                 if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
                                 liveFrameCounter.incrementAndGet()
+                                LiveWindowPreviewRegistry.frameCounter(currentWin.windowId).incrementAndGet()
                                 if (!hasRenderedLiveFrame) {
                                     LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv)
                                     val cw = currentWin.contentWidth.coerceAtLeast(240)

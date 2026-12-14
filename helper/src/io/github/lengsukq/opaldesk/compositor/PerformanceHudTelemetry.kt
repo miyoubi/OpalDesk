@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -227,6 +228,8 @@ internal fun rememberPerformanceHudSnapshot(
         val ftHist = ArrayDeque<Float>(maxHistory)
         var prevLocalCpuIdle = -1L
         var prevLocalCpuTotal = -1L
+        var prevFrameCount = -1L
+        var prevFrameTimeMs = 0L
 
         while (true) {
             val intervalMs = config.refreshIntervalMs.toLong().coerceIn(200L, 3000L)
@@ -273,16 +276,16 @@ internal fun rememberPerformanceHudSnapshot(
                 val currentMa = power.currentMa
                 val batTempC = if (daemon.batTempC.isFinite()) daemon.batTempC else power.batTempC
 
-                // Producer-side FPS from the daemon, not the host TextureView draw loop.
-                val fpsPayload = if (status.connected && taskId > 0) {
-                    PerformanceHudParser.parseWindowFpsJson(
-                        BridgeClient.fetchWindowFpsJson(taskId, pkg)
-                    )
-                } else {
-                    WindowFpsPayload()
-                }
-                val fps = fpsPayload.fps
-                val frameMs = fpsPayload.frameTimeMs
+                // Sample the same presented-frame counter as the window's live surface. This is
+                // the host-visible frame rate and does not drop when a latency dump is empty.
+                val frames = LiveWindowPreviewRegistry.frameCounter(windowId).get()
+                val nowMs = SystemClock.elapsedRealtime()
+                val fps = if (prevFrameCount >= 0L && nowMs > prevFrameTimeMs) {
+                    ((frames - prevFrameCount).coerceAtLeast(0L) * 1000f) / (nowMs - prevFrameTimeMs)
+                } else -1f
+                val frameMs = if (fps > 0f) 1000f / fps else -1f
+                prevFrameCount = frames
+                prevFrameTimeMs = nowMs
 
                 if (fpsHist.size >= maxHistory) fpsHist.removeFirst()
                 fpsHist.addLast(fps)

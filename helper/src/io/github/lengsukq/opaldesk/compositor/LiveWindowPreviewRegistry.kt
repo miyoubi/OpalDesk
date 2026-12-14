@@ -10,6 +10,7 @@ import android.view.TextureView
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,6 +25,15 @@ object LiveWindowPreviewRegistry {
     private val liveViews = ConcurrentHashMap<Int, WeakReference<TextureView>>()
     private val liveContainers = ConcurrentHashMap<Int, WeakReference<WindowSurfaceContainerView>>()
     private val renderedTextures = ConcurrentHashMap<Int, WeakReference<TextureView>>()
+    private val frameCounters = ConcurrentHashMap<Int, AtomicLong>()
+
+    /** Presented-frame counter for one window, sampled by the performance HUD. */
+    fun frameCounter(windowId: Int): AtomicLong =
+        frameCounters.computeIfAbsent(windowId) { AtomicLong(0L) }
+
+    fun releaseFrameCounter(windowId: Int) {
+        frameCounters.remove(windowId)
+    }
     // Main-thread owned: never queue multiple GPU preview readbacks.
     private var previewCopyInFlight = false
     private val previewHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -50,6 +60,7 @@ object LiveWindowPreviewRegistry {
     }
 
     fun unregister(windowId: Int, view: TextureView) {
+        releaseFrameCounter(windowId)
         val current = liveViews[windowId]?.get()
         if (current == null || current === view) {
             liveViews.remove(windowId)
