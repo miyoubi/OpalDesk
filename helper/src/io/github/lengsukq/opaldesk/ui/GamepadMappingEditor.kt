@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -57,7 +58,12 @@ private val ROLE_LABELS = listOf("Normal", "Reload", "Fire", "ADS", "Aim", "Anti
 
 /** Window-local editor for one app's gamepad mapping. Rendered above the compositor canvas. */
 @Composable
-internal fun GamepadMappingEditor(packageName: String, windowId: Int, onDismiss: () -> Unit) {
+internal fun GamepadMappingEditor(
+    packageName: String,
+    windowId: Int,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val ctx = LocalContext.current
     val profiles by GamepadMappingRepository.profiles.collectAsState()
     val profile = profiles[packageName]
@@ -76,10 +82,11 @@ internal fun GamepadMappingEditor(packageName: String, windowId: Int, onDismiss:
     }
     val selected = profile.buttons.firstOrNull { it.id == selectedId }
 
-    Box(Modifier.fillMaxSize().background(Color(0xC8000000))) {
+    Box(modifier.background(Color(0xD9000000)).pointerInput(Unit) { }) {
         Box(
             Modifier
-                .fillMaxWidth(0.86f)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.94f)
                 .align(Alignment.Center)
                 .background(OpalPalette.GlassSurface),
         ) {
