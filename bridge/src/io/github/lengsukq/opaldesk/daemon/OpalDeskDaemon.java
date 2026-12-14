@@ -753,6 +753,10 @@ public final class OpalDeskDaemon implements Runnable {
         } catch (RuntimeException ignored) {
         }
         try {
+            io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.stop();
+        } catch (RuntimeException ignored) {
+        }
+        try {
             ExternalGestureNavController.INSTANCE.restoreAll();
         } catch (RuntimeException ignored) {
         }

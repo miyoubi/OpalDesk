@@ -1274,6 +1274,14 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_GAMEPAD_MAPPING: {
+                String pkg = data != null ? data.readString() : null;
+                String payload = data != null ? data.readString() : null;
+                io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.attach(compositor, inputRouter);
+                io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.setProfile(pkg, payload);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_SHUTDOWN: {
                 System.out.println("OPALDESK_SHUTDOWN_REQUESTED");
                 shutdownTrigger.run();

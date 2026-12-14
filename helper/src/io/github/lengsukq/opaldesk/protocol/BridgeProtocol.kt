@@ -155,6 +155,7 @@ object BridgeProtocol {
         const val AUTOMATION_TAP = 67
         const val GET_DEVICE_TELEMETRY = 119
         const val GET_WINDOW_FPS = 120
+        const val SET_GAMEPAD_MAPPING = 121
         const val SET_EXTERNAL_GESTURE_NAV = 108
         const val SHUTDOWN = 99
     }

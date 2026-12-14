@@ -91,6 +91,7 @@ fun CompositorWindowFrameNode(
     modifier: Modifier = Modifier,
     onWindowInteraction: () -> Unit = {},
     onOpenAppDpi: (() -> Unit)? = null,
+    onOpenGamepadMapping: ((String) -> Unit)? = null,
     onOpenHeaderMenu: (WindowHeaderMenuRequest) -> Unit = {},
     onStageDrop: (Offset) -> Boolean = { false },
     onStageHover: (Offset?) -> Boolean = { false },
@@ -553,6 +554,9 @@ fun CompositorWindowFrameNode(
                                         val apps = if (hudOn) cur.enabledApps - currentWin.pkg else cur.enabledApps + currentWin.pkg
                                         cur.copy(enabled = true, enabledApps = apps)
                                     }
+                                })
+                                add(WindowHeaderAction("Gamepad Mapping", dividerBefore = true, icon = WindowMenuIcon.PIN) {
+                                    onOpenGamepadMapping?.invoke(currentWin.pkg)
                                 })
 
                             }

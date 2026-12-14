@@ -144,6 +144,7 @@ enum BridgeTransactionPolicy {
             case TX_GET_DEVICE_TELEMETRY:
             case TX_GET_WINDOW_FPS:
             case TX_SET_EXTERNAL_GESTURE_NAV:
+            case TX_SET_GAMEPAD_MAPPING:
             case TX_SHUTDOWN:
                 return CORE;
             default:

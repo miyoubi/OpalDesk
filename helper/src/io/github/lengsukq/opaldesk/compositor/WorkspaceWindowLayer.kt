@@ -242,6 +242,11 @@ internal fun BoxScope.WorkspaceWindowLayer(
                         ui.dismissAllPopovers()
                         ui.editingAppDpiTarget = win.pkg to displayTitle
                     },
+                    onOpenGamepadMapping = { pkg ->
+                        ui.dismissAllPopovers()
+                        io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository.addApp(ctx, pkg, displayTitle)
+                        ui.gamepadEditorPkg = pkg
+                    },
                     onOpenHeaderMenu = ui::openWindowHeaderMenu,
                     stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
                     onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({

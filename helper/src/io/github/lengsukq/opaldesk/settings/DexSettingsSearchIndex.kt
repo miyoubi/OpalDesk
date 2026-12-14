@@ -68,6 +68,7 @@ internal enum class SettingId(
     KEY_BINDINGS(DexSettingsCategory.INPUT_IME, "键鼠映射", "Key & Mouse Bindings"),
     TRACKPAD_SPEED(DexSettingsCategory.INPUT_IME, "虚拟触控板灵敏度", "Virtual Trackpad Speed", "触控板与指针灵敏度 Trackpad & Pointer Speed"),
     MOUSE_TARGET(DexSettingsCategory.INPUT_IME, "外接鼠标默认目标屏", "Default Mouse Target"),
+    GAMEPAD_MAPPING(DexSettingsCategory.INPUT_IME, "手柄映射", "Gamepad Mapping", "gamepad controller mapping buttons"),
     PERIPHERAL_ROUTING(DexSettingsCategory.INPUT_IME, "原生外设路由（Beta）", "Native Peripheral Routing (Beta)"),
     PERIPHERAL_DIAG(DexSettingsCategory.INPUT_IME, "外接设备诊断", "Peripheral Diagnostics"),
     EXTERNAL_GESTURES(DexSettingsCategory.INPUT_IME, "外接屏导航手势（Beta）", "External Navigation Gestures (Beta)"),

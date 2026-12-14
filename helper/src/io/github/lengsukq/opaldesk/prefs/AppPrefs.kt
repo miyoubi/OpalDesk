@@ -110,6 +110,7 @@ object AppPrefs {
         PerformanceHudPrefs.hydrate(p)
         DisplayAndInputPrefs.hydrate(p)
         MousePointerPrefs.hydrate(p)
+        io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository.hydrate(p)
         CastAndCompanionPrefs.hydrate(p)
     }
 

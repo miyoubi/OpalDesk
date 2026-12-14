@@ -596,6 +596,17 @@ internal fun BoxScope.WorkspaceOverlayHost(
             MacVirtualPointerCursor(positionPx = pos)
         }
     }
+
+    ui.gamepadEditorPkg?.let { pkg ->
+        val windowId = scene.visibleWindows.firstOrNull { it.pkg == pkg }?.windowId ?: -1
+        if (windowId > 0) {
+            io.github.lengsukq.opaldesk.ui.GamepadMappingEditor(
+                packageName = pkg,
+                windowId = windowId,
+                onDismiss = { ui.gamepadEditorPkg = null },
+            )
+        }
+    }
 }
 
 @Composable

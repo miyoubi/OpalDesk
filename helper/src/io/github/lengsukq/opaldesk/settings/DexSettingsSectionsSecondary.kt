@@ -553,6 +553,13 @@ internal fun DexWindowsSettingsSection(
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
     }
 
+    DexSettingsGroupCard(
+        settingId = SettingId.GAMEPAD_MAPPING,
+        title = SettingId.GAMEPAD_MAPPING.title(isZh),
+    ) {
+        io.github.lengsukq.opaldesk.ui.GamepadMappingSettings()
+    }
+
     // 2. App Drawer & Quick Maintenance
     DexSettingsGroupCard(
         settingId = SettingId.MAINTENANCE,

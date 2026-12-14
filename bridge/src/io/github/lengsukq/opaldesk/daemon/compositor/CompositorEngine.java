@@ -247,6 +247,17 @@ public final class CompositorEngine {
     public Set<String> getOpenWindowPackages() { synchronized (lock) { return CompositorSceneSerializer.getOpenWindowPackages(sessionsById.values()); } }
     public List<WindowAppTarget> getOpenWindowAppTargets() { synchronized (lock) { return CompositorSceneSerializer.getOpenWindowAppTargets(sessionsById.values()); } }
     public WindowSession getWindowSnapshot(int windowId) { synchronized (lock) { return sessionsById.get(windowId); } }
+
+    /** First live window for a package; used by the gamepad mapping engine. */
+    public WindowSession findWindowByPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (pkg.equals(ws.pkg) && ws.isLive()) return ws;
+            }
+        }
+        return null;
+    }
     public WindowSession getFocusedLiveWindow() { synchronized (lock) { return CompositorSceneSerializer.getFocusedLiveWindow(sessionsById.values()); } }
 
     /** Direct input is permitted only for the current, attached, confirmed and geometrically unchanged task. */

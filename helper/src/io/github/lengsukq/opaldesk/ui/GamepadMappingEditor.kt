@@ -1,0 +1,200 @@
+package io.github.lengsukq.opaldesk.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size as layoutSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.compositor.LiveWindowPreviewRegistry
+import io.github.lengsukq.opaldesk.gamepad.GamepadButtonConfig
+import io.github.lengsukq.opaldesk.gamepad.GamepadButtonMode
+import io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import kotlin.math.roundToInt
+
+private val GAMEPAD_KEYS = listOf(
+    "BUTTON_A", "BUTTON_B", "BUTTON_X", "BUTTON_Y", "BUTTON_L1", "BUTTON_R1",
+    "TRIGGER_L2", "TRIGGER_R2", "BUTTON_START", "BUTTON_SELECT", "HAT_UP", "HAT_DOWN",
+    "HAT_LEFT", "HAT_RIGHT", "BUTTON_PADDLE1", "BUTTON_PADDLE2", "BUTTON_PADDLE3", "BUTTON_PADDLE4",
+)
+private val MODES = listOf("Hold", "Tap", "Rapid fire")
+
+/** Window-local editor for one app's gamepad mapping. Rendered above the compositor canvas. */
+@Composable
+internal fun GamepadMappingEditor(packageName: String, windowId: Int, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val profiles by GamepadMappingRepository.profiles.collectAsState()
+    val profile = profiles[packageName]
+    var selectedId by remember(packageName) { mutableStateOf<String?>(null) }
+    val preview by produceState<Bitmap?>(null, windowId) {
+        value = withContext(Dispatchers.Main.immediate) {
+            LiveWindowPreviewRegistry.captureLivePreview(windowId)
+        }
+    }
+    if (profile == null) {
+        OpalGlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            OpalText("No mapping for $packageName", fontSize = 13.sp)
+            OpalButton("Close", onDismiss, compact = true)
+        }
+        return
+    }
+    val selected = profile.buttons.firstOrNull { it.id == selectedId }
+
+    Box(Modifier.fillMaxSize().background(Color(0xC8000000))) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.86f)
+                .align(Alignment.Center)
+                .background(OpalPalette.GlassSurface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OpalText("Gamepad mapping · ${profile.label}", fontSize = 15.sp)
+                    OpalButton("Close", onDismiss, compact = true, filled = false)
+                }
+                OpalText("Drag a button to place it over the game control.", fontSize = 11.sp,
+                    color = OpalPalette.TextSecondary)
+
+                var boardPx by remember(packageName) { mutableStateOf(IntSize.Zero) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .background(Color(0xFF101418))
+                        .onGloballyPositioned { boardPx = it.size },
+                ) {
+                    val boardWidth = boardPx.width.coerceAtLeast(1)
+                    val boardHeight = boardPx.height.coerceAtLeast(1)
+                    preview?.let {
+                        Image(it.asImageBitmap(), contentDescription = null,
+                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    profile.buttons.forEach { button ->
+                        val color = if (button.id == selectedId) OpalPalette.AccentBlue else OpalPalette.AccentEmerald
+                        Box(
+                            Modifier
+                                .offset {
+                                    IntOffset(
+                                        (button.x * boardWidth).roundToInt() - (button.radius * boardHeight).roundToInt(),
+                                        (button.y * boardHeight).roundToInt() - (button.radius * boardHeight).roundToInt(),
+                                    )
+                                }
+                                .layoutSize((button.radius * 200f).dp)
+                                .background(color.copy(alpha = 0.55f), CircleShape)
+                                .pointerInput(button.id) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        GamepadMappingRepository.update(ctx, packageName) { p ->
+                                            p.buttons.firstOrNull { it.id == button.id }?.let { b ->
+                                                b.x = (b.x + drag.x / boardWidth).coerceIn(0f, 1f)
+                                                b.y = (b.y + drag.y / boardHeight).coerceIn(0f, 1f)
+                                            }
+                                            p
+                                        }
+                                    }
+                                }
+                                .pointerInput(button.id) {
+                                    detectTapGestures { selectedId = button.id }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OpalText(button.label, fontSize = 10.sp, color = Color.White)
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OpalButton("Add button", {
+                        val id = UUID.randomUUID().toString()
+                        GamepadMappingRepository.update(ctx, packageName) { p ->
+                            p.buttons.add(GamepadButtonConfig(id, "Button ${p.buttons.size + 1}",
+                                GAMEPAD_KEYS[p.buttons.size % GAMEPAD_KEYS.size], 0.5f, 0.5f))
+                            p
+                        }
+                        selectedId = id
+                    }, compact = true)
+                    if (selected != null) {
+                        OpalButton("Delete", {
+                            GamepadMappingRepository.update(ctx, packageName) { p ->
+                                p.buttons.removeAll { it.id == selected.id }
+                                p
+                            }
+                            selectedId = null
+                        }, compact = true, filled = false)
+                    }
+                }
+
+                if (selected != null) {
+                    OpalText("Gamepad button", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    OpalSegmentedRow(
+                        options = GAMEPAD_KEYS,
+                        selectedIndex = GAMEPAD_KEYS.indexOf(selected.gamepadKey).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            GamepadMappingRepository.update(ctx, packageName) { p ->
+                                p.buttons.firstOrNull { it.id == selected.id }?.gamepadKey = GAMEPAD_KEYS[idx]
+                                p
+                            }
+                        },
+                    )
+                    OpalText("Mode", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    OpalSegmentedRow(
+                        options = MODES,
+                        selectedIndex = selected.mode.ordinal,
+                        onSelect = { idx ->
+                            GamepadMappingRepository.update(ctx, packageName) { p ->
+                                p.buttons.firstOrNull { it.id == selected.id }?.mode =
+                                    GamepadButtonMode.entries[idx]
+                                p
+                            }
+                        },
+                    )
+                    OpalNumericControl(
+                        value = selected.radius,
+                        range = 0.02f..0.2f,
+                        defaultValue = 0.05f,
+                        decimals = 2,
+                        onCommit = { value ->
+                            GamepadMappingRepository.update(ctx, packageName) { p ->
+                                p.buttons.firstOrNull { it.id == selected.id }?.radius = value
+                                p
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
