@@ -3,6 +3,21 @@ package io.github.lengsukq.opaldesk
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 
 /** Pushes one app's gamepad mapping to the daemon's privileged input engine. */
+internal fun BridgeClient.pushGamepadGyroAsync(dx: Float, dy: Float) {
+    if (dx == 0f && dy == 0f) return
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        runCatching {
+            transact(
+                svc,
+                BridgeProtocol.Tx.GAMEPAD_GYRO,
+                oneway = true,
+                writeArgs = { data -> data.writeFloat(dx); data.writeFloat(dy) },
+            ) { }
+        }
+    }
+}
+
 internal fun BridgeClient.setGamepadMappingAsync(packageName: String, payload: String) {
     ioExec.execute {
         val svc = getService() ?: return@execute

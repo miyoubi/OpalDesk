@@ -166,6 +166,7 @@ public final class BridgeProtocol {
     public static final int TX_GET_DEVICE_TELEMETRY = 119;
     public static final int TX_GET_WINDOW_FPS = 120;
     public static final int TX_SET_GAMEPAD_MAPPING = 121;
+    public static final int TX_GAMEPAD_GYRO = 122;
     public static final int TX_SET_EXTERNAL_GESTURE_NAV = 108;
     public static final int TX_SHUTDOWN = 99;
 
