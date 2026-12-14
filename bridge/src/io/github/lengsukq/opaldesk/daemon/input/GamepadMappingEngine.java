@@ -107,9 +107,21 @@ public enum GamepadMappingEngine {
     private CompositorEngine compositor;
     private PerDisplayInputRouter inputRouter;
     private Vibrator vibrator;
+    private android.hardware.input.InputManager inputManager;
+    private boolean hotplugRegistered;
+    private final android.hardware.input.InputManager.InputDeviceListener hotplugListener =
+            new android.hardware.input.InputManager.InputDeviceListener() {
+                @Override public void onInputDeviceAdded(int id) { restartReader(); }
+                @Override public void onInputDeviceRemoved(int id) { restartReader(); }
+                @Override public void onInputDeviceChanged(int id) { }
+            };
 
     private volatile float lx, ly, rx, ry;
     private volatile boolean lt, rt, hatUp, hatDown, hatLeft, hatRight;
+    private volatile boolean cursorMode;
+    private volatile float cursorX = .5f, cursorY = .5f, cursorSpeed = 1f;
+    private boolean cursorDownSent, cursorPrepared;
+    private long lastCursorNs;
     private boolean prevLt, prevRt, prevHatUp, prevHatDown, prevHatLeft, prevHatRight;
     private volatile long lastLoopNs;
     private volatile long lastRecoilNs;
@@ -117,6 +129,14 @@ public enum GamepadMappingEngine {
     public void attach(AndroidServices services, CompositorEngine compositor, PerDisplayInputRouter inputRouter) {
         this.compositor = compositor;
         this.inputRouter = inputRouter;
+        this.inputManager = services != null ? services.inputManager : null;
+        if (inputManager != null && !hotplugRegistered) {
+            try {
+                inputManager.registerInputDeviceListener(hotplugListener, null);
+                hotplugRegistered = true;
+            } catch (RuntimeException ignored) {
+            }
+        }
         if (services != null && services.context != null) {
             this.vibrator = (Vibrator) services.context.getSystemService(Context.VIBRATOR_SERVICE);
         }
@@ -150,10 +170,24 @@ public enum GamepadMappingEngine {
     public String stateJson() {
         return String.format(Locale.US,
                 "{\"reader\":%s,\"nodes\":%d,\"events\":%d,\"last\":\"%s\",\"profiles\":%d,\"held\":\"%s\"," +
-                        "\"lx\":%.2f,\"ly\":%.2f,\"rx\":%.2f,\"ry\":%.2f,\"lt\":%s,\"rt\":%s}",
+                        "\"lx\":%.2f,\"ly\":%.2f,\"rx\":%.2f,\"ry\":%.2f,\"lt\":%s,\"rt\":%s,\"cursor\":%s}",
                 readerAlive ? "true" : "false", readerNodes, eventCount,
                 lastEvent.replace('"', '\''), profiles.size(), String.join(",", heldKeys),
-                lx, ly, rx, ry, lt ? "true" : "false", rt ? "true" : "false");
+                lx, ly, rx, ry, lt ? "true" : "false", rt ? "true" : "false",
+                cursorMode ? "true" : "false");
+    }
+
+    private void restartReader() {
+        if (!loopRunning.get()) return;
+        if (reader != null) reader.stop();
+        reader = new GamepadInputReader(new GamepadInputReader.Events() {
+            @Override public void onButton(String key, boolean down) { onGamepadButton(key, down); }
+            @Override public void onAxis(String axis, float value) { onGamepadAxis(axis, value); }
+            @Override public void onReaderState(boolean alive, int count, String names) {
+                readerAlive = alive; readerNodes = count; readerNames = names;
+            }
+        });
+        reader.start();
     }
 
     public synchronized void stop() {
@@ -161,6 +195,10 @@ public enum GamepadMappingEngine {
         if (reader != null) reader.stop();
         reader = null;
         loopRunning.set(false);
+        if (inputManager != null && hotplugRegistered) {
+            try { inputManager.unregisterInputDeviceListener(hotplugListener); } catch (RuntimeException ignored) { }
+            hotplugRegistered = false;
+        }
         for (Runtime rt : runtimes.values()) releaseRuntime(rt);
         runtimes.clear();
         profiles.clear();
@@ -196,8 +234,74 @@ public enum GamepadMappingEngine {
         }
     }
 
+    /** L3+R3 virtual cursor: sticks move a pointer, A taps, B exits, D-pad adjusts speed. */
+    private void processCursorFrame(GamepadProfile p, float dt) {
+        long now = System.nanoTime();
+        if (!cursorPrepared) {
+            for (Runtime r : runtimes.values()) releaseRuntime(r);
+            cursorPrepared = true;
+            cursorDownSent = false;
+            lastCursorNs = now;
+            return;
+        }
+        float stepDt = Math.min(.05f, (now - lastCursorNs) / 1_000_000_000f);
+        lastCursorNs = now;
+        float leftMag = (float) Math.sqrt(lx * lx + ly * ly);
+        float rightMag = (float) Math.sqrt(rx * rx + ry * ry);
+        boolean useLeft = leftMag >= rightMag;
+        float sx = useLeft ? lx : rx, sy = useLeft ? ly : ry;
+        float mag = useLeft ? leftMag : rightMag;
+        if (mag < .15f) return;
+        float norm = (mag - .15f) / .85f;
+        float step = 1.4f * cursorSpeed * norm * norm * stepDt;
+        cursorX = Math.max(0f, Math.min(1f, cursorX + sx / mag * step));
+        cursorY = Math.max(0f, Math.min(1f, cursorY + sy / mag * step));
+        if (cursorDownSent) inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_MOVE, cursorX, cursorY, lastCursorNs);
+    }
+
+    private void toggleCursor(GamepadProfile p) {
+        cursorMode = !cursorMode;
+        cursorX = .5f; cursorY = .5f;
+        cursorSpeed = Math.max(.25f, Math.min(5f, p.settings.cursor));
+        cursorPrepared = false;
+        cursorDownSent = false;
+        for (Runtime r : runtimes.values()) releaseRuntime(r);
+    }
+
+    private void handleCursorButton(GamepadProfile p, String key, boolean down) {
+        switch (key) {
+            case "BUTTON_A":
+                if (down && !cursorDownSent) {
+                    inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_DOWN, cursorX, cursorY, System.currentTimeMillis());
+                    cursorDownSent = true;
+                } else if (!down && cursorDownSent) {
+                    inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_UP, cursorX, cursorY, System.currentTimeMillis());
+                    cursorDownSent = false;
+                }
+                break;
+            case "BUTTON_B":
+                if (down) {
+                    if (cursorDownSent) inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_UP, cursorX, cursorY, System.currentTimeMillis());
+                    cursorMode = false;
+                    cursorPrepared = false;
+                }
+                break;
+            case "DPAD_UP": case "DPAD_RIGHT":
+                if (down) cursorSpeed = Math.max(.25f, Math.min(5f, cursorSpeed + .25f));
+                break;
+            case "DPAD_DOWN": case "DPAD_LEFT":
+                if (down) cursorSpeed = Math.max(.25f, Math.min(5f, cursorSpeed - .25f));
+                break;
+            default: break;
+        }
+    }
+
     private void frame(GamepadProfile p, Runtime rt, float dt, long nowNs) {
         if (suspended.get()) return;
+        if (cursorMode) {
+            processCursorFrame(p, dt);
+            return;
+        }
         int hz = Math.max(30, Math.min(240, p.settings.hz));
         if (nowNs - lastRecoilNs < 1_000_000_000L / hz) return;
         lastRecoilNs = nowNs;
@@ -417,6 +521,18 @@ public enum GamepadMappingEngine {
                 if (rt == null) continue;
                 if (down && !rt.rawHeld.add(key)) continue;
                 if (!down && !rt.rawHeld.remove(key)) continue;
+                if (down && (key.equals("BUTTON_THUMBL") || key.equals("BUTTON_THUMBR"))) {
+                    String other = key.equals("BUTTON_THUMBL") ? "BUTTON_THUMBR" : "BUTTON_THUMBL";
+                    if (rt.rawHeld.contains(other)) {
+                        handleButton(e.getValue(), rt, other, false);
+                        toggleCursor(e.getValue());
+                        continue;
+                    }
+                }
+                if (cursorMode) {
+                    handleCursorButton(e.getValue(), key, down);
+                    continue;
+                }
                 handleButton(e.getValue(), rt, key, down);
             }
         }

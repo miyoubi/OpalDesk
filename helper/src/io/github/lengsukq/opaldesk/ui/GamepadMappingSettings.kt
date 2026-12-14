@@ -85,6 +85,13 @@ internal fun GamepadMappingSettings() {
                 fontSize = 10.sp, color = OpalPalette.TextSecondary)
             OpalText("Reader ${state.optBoolean("reader")}  nodes ${state.optInt("nodes")}  events ${state.optInt("events")}",
                 fontSize = 10.sp, color = OpalPalette.TextSecondary)
+            val held = state.optString("held", "").split(',').map { it.trim() }.toSet()
+            profiles.values.forEach { p ->
+                val active = p.buttons.filter { held.contains(it.gamepadButton) || held.contains(it.gamepadKey) }
+                OpalText("${p.label}: ${active.size}/${p.buttons.size} active" +
+                    if (active.isNotEmpty()) " · ${active.joinToString { it.label }}" else "",
+                    fontSize = 10.sp, color = OpalPalette.TextSecondary)
+            }
         }
         OpalText("Gamepad mappings (${added.size} selected)", fontSize = 12.5.sp)
         OpalText("Each app has its own buttons and camera settings.", fontSize = 11.sp,

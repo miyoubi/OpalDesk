@@ -60,6 +60,8 @@ internal fun GamepadMappingEditor(
     val profiles by GamepadMappingRepository.profiles.collectAsState()
     val profile = profiles[packageName]
     var selectedId by remember(packageName) { mutableStateOf<String?>(null) }
+    var comboModifier by remember(packageName) { mutableStateOf(GAMEPAD_KEYS[4]) }
+    var comboTrigger by remember(packageName) { mutableStateOf(GAMEPAD_KEYS[0]) }
     var area by remember(packageName) { mutableStateOf(IntSize.Zero) }
 
     if (profile == null) return
@@ -209,6 +211,17 @@ internal fun GamepadMappingEditor(
                         GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = text.trim().uppercase(); p }
                     }, placeholder = "Gamepad key or MOD+TRIGGER combo")
+                    OpalText("Combo learning", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    OpalSegmentedRow(options = GAMEPAD_KEYS.take(10),
+                        selectedIndex = GAMEPAD_KEYS.indexOf(comboModifier).coerceAtLeast(0),
+                        onSelect = { comboModifier = GAMEPAD_KEYS[it] })
+                    OpalSegmentedRow(options = GAMEPAD_KEYS.take(10),
+                        selectedIndex = GAMEPAD_KEYS.indexOf(comboTrigger).coerceAtLeast(0),
+                        onSelect = { comboTrigger = GAMEPAD_KEYS[it] })
+                    OpalButton("Set combo", {
+                        val key = "$comboModifier+$comboTrigger"
+                        edit { p -> p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = key }
+                    }, compact = true, filled = false)
                     OpalNumericControl(value = selected.radius, range = 0.02f..0.2f, defaultValue = 0.05f,
                         decimals = 2, onCommit = { v -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.radius = v; p } })
@@ -252,6 +265,15 @@ internal fun GamepadMappingEditor(
                     decimals = 2, onCommit = { v -> edit { it.camera.gyroSensitivity = v } })
                 OpalNumericControl(value = profile.camera.joystickRadius, range = .02f..1f, defaultValue = .12f,
                     decimals = 2, onCommit = { v -> edit { it.camera.joystickRadius = v } })
+                OpalText("Camera zone", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                OpalNumericControl(value = profile.camera.rectX1, range = 0f..1f, defaultValue = .50f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.rectX1 = v } })
+                OpalNumericControl(value = profile.camera.rectY1, range = 0f..1f, defaultValue = .15f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.rectY1 = v } })
+                OpalNumericControl(value = profile.camera.rectX2, range = 0f..1f, defaultValue = .98f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.rectX2 = v } })
+                OpalNumericControl(value = profile.camera.rectY2, range = 0f..1f, defaultValue = .90f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.rectY2 = v } })
                 OpalText("Movement", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                 OpalNumericControl(value = profile.joystick.centerX, range = 0f..1f, defaultValue = .18f,
                     decimals = 2, onCommit = { v -> edit { it.joystick.centerX = v } })
