@@ -50,9 +50,16 @@ internal fun GamepadMappingSettings() {
     LaunchedEffect(Unit) {
         val im = ctx.getSystemService(Context.INPUT_SERVICE) as? InputManager
         connectedPads = im?.inputDeviceIds?.asIterable()?.mapNotNull { id ->
-            im.getInputDevice(id)?.takeIf { device ->
-                device.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0
-            }?.name
+            im.getInputDevice(id)?.takeIf { it.isExternal && it.name?.contains("Wireless Controller", true) == true ||
+                (it.isExternal && (it.sources and (InputDevice.SOURCE_GAMEPAD or
+                    InputDevice.SOURCE_JOYSTICK or InputDevice.SOURCE_KEYBOARD)) != 0) }
+                ?.let { device ->
+                    val kinds = mutableListOf<String>()
+                    if (device.sources and InputDevice.SOURCE_GAMEPAD != 0) kinds += "gamepad"
+                    if (device.sources and InputDevice.SOURCE_JOYSTICK != 0) kinds += "joystick"
+                    if (device.sources and InputDevice.SOURCE_KEYBOARD != 0) kinds += "keyboard"
+                    "${device.name} [${kinds.joinToString()}]"
+                }
         }.orEmpty()
     }
 

@@ -185,7 +185,7 @@ internal fun GamepadMappingEditor(
                         options = GAMEPAD_KEYS,
                         selectedIndex = GAMEPAD_KEYS.indexOf(selected.gamepadKey).coerceAtLeast(0),
                         onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
-                            p.buttons.firstOrNull { it.id == selected.id }?.gamepadKey = GAMEPAD_KEYS[idx]; p } },
+                            p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = GAMEPAD_KEYS[idx]; p } },
                     )
                     OpalText("Mode", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     OpalSegmentedRow(options = MODES, selectedIndex = selected.mode.ordinal,
@@ -195,27 +195,27 @@ internal fun GamepadMappingEditor(
                     OpalSegmentedRow(options = ROLE_LABELS, selectedIndex = selected.role.ordinal,
                         onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.role = GamepadButtonRole.entries[idx]; p } })
-                    OpalTextInput(value = selected.comboKey, onValueChange = { text ->
+                    OpalTextInput(value = selected.gamepadButton, onValueChange = { text ->
                         GamepadMappingRepository.update(ctx, packageName) { p ->
-                            p.buttons.firstOrNull { it.id == selected.id }?.comboKey = text; p }
-                    }, placeholder = "Combo MOD+TRIGGER")
+                            p.buttons.firstOrNull { it.id == selected.id }?.gamepadButton = text.trim().uppercase(); p }
+                    }, placeholder = "Gamepad key or MOD+TRIGGER combo")
                     OpalNumericControl(value = selected.radius, range = 0.02f..0.2f, defaultValue = 0.05f,
                         decimals = 2, onCommit = { v -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.radius = v; p } })
-                    OpalNumericControl(value = selected.rapidJitter, range = 0f..1f, defaultValue = 0f,
+                    OpalNumericControl(value = selected.rapidFireJitter, range = 0f..1f, defaultValue = 0f,
                         decimals = 2, onCommit = { v -> GamepadMappingRepository.update(ctx, packageName) { p ->
-                            p.buttons.firstOrNull { it.id == selected.id }?.rapidJitter = v; p } })
+                            p.buttons.firstOrNull { it.id == selected.id }?.rapidFireJitter = v; p } })
                 }
                 OpalText("Camera", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                 OpalSegmentedRow(options = listOf("Swipe", "Joystick"), selectedIndex = profile.camera.mode.ordinal,
                     onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { it.camera.mode = CameraMode.entries[idx]; it } })
                 OpalSegmentedRow(options = listOf("Linear", "Standard", "Dynamic", "Boost"),
                     selectedIndex = profile.camera.curve.ordinal,
-                    onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { it.camera.curve = AimCurve.entries[idx]; it } })
+                    onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { it.camera.responseCurve = AimCurve.entries[idx]; it } })
                 OpalSwitchRow(title = "Anti-recoil", subtitle = "", checked = profile.camera.antiRecoil,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.antiRecoil = v; it } })
+                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.antiRecoilEnabled = v; it } })
                 OpalSwitchRow(title = "Controller gyro", subtitle = "", checked = profile.camera.gyro,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.gyro = v; it } })
+                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.gyroEnabled = v; it } })
                 OpalSwitchRow(title = "RAA", subtitle = "", checked = profile.joystick.raaKeepAlive,
                     onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.joystick.raaKeepAlive = v; it } })
                 OpalSwitchRow(title = "Jiggle strafe", subtitle = "", checked = profile.joystick.jiggleStrafe,

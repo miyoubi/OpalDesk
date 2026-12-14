@@ -614,21 +614,6 @@ fun CompositorWindowFrameNode(
                             BarComponentId.MORE -> renderMore()
                         }
                     }
-                    if (gamepadEditorOpen) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .zIndex(20_000f)
-                                .pointerInput(Unit) { },
-                        ) {
-                            io.github.lengsukq.opaldesk.ui.GamepadMappingEditor(
-                                packageName = currentWin.pkg,
-                                windowId = currentWin.windowId,
-                                onDismiss = onCloseGamepadEditor,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
                 }
 
             }
@@ -672,6 +657,21 @@ fun CompositorWindowFrameNode(
                         windowHeight = currentWin.contentHeight,
                         isFullscreen = currentWin.isFullscreen,
                     )
+                }
+                if (gamepadEditorOpen) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(20_000f)
+                            .pointerInput(Unit) { },
+                    ) {
+                        io.github.lengsukq.opaldesk.ui.GamepadMappingEditor(
+                            packageName = currentWin.pkg,
+                            windowId = currentWin.windowId,
+                            onDismiss = onCloseGamepadEditor,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
