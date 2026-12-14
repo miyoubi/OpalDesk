@@ -198,7 +198,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
     val widthDp = hudWidthDp.dp
     val labelWidth = (40f * scale).dp
     val resolutionLabel = "${windowWidth}x${windowHeight}"
-    val frameTimes = snap.frameTimeHistory.filter { it > 0f }
     val modeLabel = String.format(
         Locale.US, "%.1fx %s", density.density,
         if (isFullscreen) "Fullscreen" else "Windowed",
@@ -355,23 +354,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                     labelWidth = labelWidth,
                     fontSize = fontSize,
                 )
-                MetalRangeRow(
-                    label = "Pre:",
-                    value = if (snap.frameTimeMs > 0f) {
-                        String.format(Locale.US, "%.2f", snap.frameTimeMs)
-                    } else "—",
-                    range = if (frameTimes.isNotEmpty()) {
-                        String.format(
-                            Locale.US, "[%.2f %.2f]",
-                            frameTimes.minOrNull() ?: 0f, frameTimes.maxOrNull() ?: 0f,
-                        )
-                    } else "",
-                    labelColor = MetalCyan,
-                    valueColor = MetalCyan,
-                    labelWidth = labelWidth,
-                    fontSize = fontSize,
-                    valueFontSize = smallFontSize,
-                )
             }
 
             if (config.showCpuCores) {
@@ -475,17 +457,6 @@ internal fun BoxScope.MetalPerformanceHudOverlay(
                 )
             }
 
-            if (config.showTemperatures && config.showDdrTemp) {
-                MetalRangeRow(
-                    label = "DDR:",
-                    value = PerformanceHudParser.formatTempCompact(snap.ddrTempC),
-                    range = "",
-                    labelColor = MetalAmber,
-                    valueColor = MetalWhite,
-                    labelWidth = labelWidth,
-                    fontSize = fontSize,
-                )
-            }
             if (config.showTemperatures && config.showCamTemp) {
                 MetalRangeRow(
                     label = "CAM:",

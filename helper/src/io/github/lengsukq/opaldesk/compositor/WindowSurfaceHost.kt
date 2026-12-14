@@ -406,9 +406,6 @@ fun WindowSurfaceHost(
                 },
             )
 
-            // Reuse the existing frame counter; no per-frame work is added by the HUD.
-            WindowPerformanceHud(window, liveFrameCounter, restoreReady, Modifier.align(Alignment.TopEnd))
-
             // Seamless wake bridge: keep showing frozen snapshot until the live VirtualDisplay draws frame 1
             val readiness = WindowRestoreReadiness.evaluate(window.displayId, if (window.taskVerified) window.taskId else -1, hasRenderedLiveFrame, restoreTimedOut)
             if (readiness != WindowRestoreReadiness.READY && readiness != WindowRestoreReadiness.FRAME_UNVERIFIED) {

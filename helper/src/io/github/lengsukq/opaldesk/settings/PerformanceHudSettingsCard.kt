@@ -341,12 +341,6 @@ internal fun PerformanceHudSettingsGroup(
                     },
                 )
                 OpalSwitchRow(
-                    title = if (isZh) "显示 DDR 温度" else "Show DDR Temperature",
-                    subtitle = "",
-                    checked = hud.showDdrTemp,
-                    onCheckedChange = { v -> PerformanceHudPrefs.update(ctx) { it.copy(showDdrTemp = v) } },
-                )
-                OpalSwitchRow(
                     title = if (isZh) "显示相机温度" else "Show CAM Temperature",
                     subtitle = if (isZh) "部分设备不提供相机温度传感器" else "Some devices do not expose a camera sensor",
                     checked = hud.showCamTemp,

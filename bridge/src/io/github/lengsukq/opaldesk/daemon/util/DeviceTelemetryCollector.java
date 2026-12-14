@@ -407,7 +407,7 @@ public final class DeviceTelemetryCollector {
         if (raw > 1000L) c = raw / 1000f;
         else if (raw > 200L) c = raw / 10f;
         else c = (float) raw;
-        return (c >= 1f && c <= 130f) ? c : -1f;
+        return (c >= 1f && c <= 200f) ? c : -1f;
     }
 
     static int normalizeFreqToMhz(long raw) {
