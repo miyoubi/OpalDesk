@@ -396,6 +396,12 @@ internal fun DexInputImeSettingsSection(
             checked = globalShortcuts,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
         )
+        DexSettingsGroupCard(
+            settingId = SettingId.GAMEPAD_MAPPING,
+            title = SettingId.GAMEPAD_MAPPING.title(isZh),
+        ) {
+            io.github.lengsukq.opaldesk.ui.GamepadMappingSettings()
+        }
     }
 }
 
@@ -551,13 +557,6 @@ internal fun DexWindowsSettingsSection(
         OpalText(text = if (isZh) "系统直通优先保留原生输入事件，不自动回退 UHID；若系统拒绝注入或原生事件不可用，请切回智能自动或 UHID。"
             else "System preserves original input without automatic UHID fallback. If injection is blocked or native events are unavailable, switch to Auto or UHID.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
-    }
-
-    DexSettingsGroupCard(
-        settingId = SettingId.GAMEPAD_MAPPING,
-        title = SettingId.GAMEPAD_MAPPING.title(isZh),
-    ) {
-        io.github.lengsukq.opaldesk.ui.GamepadMappingSettings()
     }
 
     // 2. App Drawer & Quick Maintenance
