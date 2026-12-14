@@ -68,6 +68,9 @@ internal fun GamepadMappingEditor(
         onDispose { BridgeClient.setGamepadSuspendedAsync(false) }
     }
     val selected = profile.buttons.firstOrNull { it.id == selectedId }
+    fun edit(block: (io.github.lengsukq.opaldesk.gamepad.GamepadAppProfile) -> Unit) {
+        GamepadMappingRepository.update(ctx, packageName) { block(it); it }
+    }
 
     Box(modifier.fillMaxSize()) {
         Canvas(
@@ -215,20 +218,71 @@ internal fun GamepadMappingEditor(
                 }
                 OpalText("Camera", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                 OpalSegmentedRow(options = listOf("Swipe", "Joystick"), selectedIndex = profile.camera.mode.ordinal,
-                    onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { it.camera.mode = CameraMode.entries[idx]; it } })
+                    onSelect = { idx -> edit { it.camera.mode = CameraMode.entries[idx] } })
                 OpalSegmentedRow(options = listOf("Linear", "Standard", "Dynamic", "Boost"),
-                    selectedIndex = profile.camera.curve.ordinal,
-                    onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { it.camera.responseCurve = AimCurve.entries[idx]; it } })
-                OpalSwitchRow(title = "Anti-recoil", subtitle = "", checked = profile.camera.antiRecoil,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.antiRecoilEnabled = v; it } })
-                OpalSwitchRow(title = "Controller gyro", subtitle = "", checked = profile.camera.gyro,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.camera.gyroEnabled = v; it } })
-                OpalSwitchRow(title = "RAA", subtitle = "", checked = profile.joystick.raaKeepAlive,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.joystick.raaKeepAlive = v; it } })
+                    selectedIndex = profile.camera.responseCurve.ordinal,
+                    onSelect = { idx -> edit { it.camera.responseCurve = AimCurve.entries[idx] } })
+                OpalNumericControl(value = profile.camera.sensitivityX, range = .1f..10f, defaultValue = 1f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.sensitivityX = v } })
+                OpalNumericControl(value = profile.camera.sensitivityY, range = .1f..10f, defaultValue = .9f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.sensitivityY = v } })
+                OpalNumericControl(value = profile.camera.deadzone, range = 0f..0.9f, defaultValue = .08f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.deadzone = v } })
+                OpalNumericControl(value = profile.camera.smoothing, range = 0f..0.8f, defaultValue = .2f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.smoothing = v } })
+                OpalNumericControl(value = profile.camera.acceleration, range = .1f..5f, defaultValue = 1.25f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.acceleration = v } })
+                OpalNumericControl(value = profile.camera.flickBoost, range = 1f..5f, defaultValue = 2.5f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.flickBoost = v } })
+                OpalNumericControl(value = profile.camera.adsSensitivityMultiplier, range = .05f..3f, defaultValue = .75f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.adsSensitivityMultiplier = v } })
+                OpalSwitchRow(title = "ADS sensitivity", subtitle = "", checked = profile.camera.adsSensitivityEnabled,
+                    onCheckedChange = { v -> edit { it.camera.adsSensitivityEnabled = v } })
+                OpalSwitchRow(title = "Invert X / Y", subtitle = "", checked = profile.camera.invertX,
+                    onCheckedChange = { v -> edit { it.camera.invertX = v; it.camera.invertY = v } })
+                OpalSwitchRow(title = "Anti-recoil", subtitle = "", checked = profile.camera.antiRecoilEnabled,
+                    onCheckedChange = { v -> edit { it.camera.antiRecoilEnabled = v } })
+                OpalNumericControl(value = profile.camera.antiRecoilSpeed, range = 0f..20f, defaultValue = 1f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.antiRecoilSpeed = v } })
+                OpalSwitchRow(title = "Anti-recoil ADS only", subtitle = "", checked = profile.camera.antiRecoilAdsOnly,
+                    onCheckedChange = { v -> edit { it.camera.antiRecoilAdsOnly = v } })
+                OpalSwitchRow(title = "Controller gyro", subtitle = "", checked = profile.camera.gyroEnabled,
+                    onCheckedChange = { v -> edit { it.camera.gyroEnabled = v } })
+                OpalNumericControl(value = profile.camera.gyroSensitivity, range = .1f..10f, defaultValue = 1f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.gyroSensitivity = v } })
+                OpalNumericControl(value = profile.camera.joystickRadius, range = .02f..1f, defaultValue = .12f,
+                    decimals = 2, onCommit = { v -> edit { it.camera.joystickRadius = v } })
+                OpalText("Movement", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                OpalNumericControl(value = profile.joystick.centerX, range = 0f..1f, defaultValue = .18f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.centerX = v } })
+                OpalNumericControl(value = profile.joystick.centerY, range = 0f..1f, defaultValue = .72f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.centerY = v } })
+                OpalNumericControl(value = profile.joystick.radius, range = .02f..1f, defaultValue = .12f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.radius = v } })
+                OpalNumericControl(value = profile.joystick.sprintThreshold, range = .1f..1f, defaultValue = .85f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.sprintThreshold = v } })
+                OpalSwitchRow(title = "RAA keep-alive", subtitle = "", checked = profile.joystick.raaKeepAlive,
+                    onCheckedChange = { v -> edit { it.joystick.raaKeepAlive = v } })
                 OpalSwitchRow(title = "Jiggle strafe", subtitle = "", checked = profile.joystick.jiggleStrafe,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.joystick.jiggleStrafe = v; it } })
-                OpalSwitchRow(title = "Haptics", subtitle = "", checked = profile.settings.hapticFeedback,
-                    onCheckedChange = { v -> GamepadMappingRepository.update(ctx, packageName) { it.settings.hapticFeedback = v; it } })
+                    onCheckedChange = { v -> edit { it.joystick.jiggleStrafe = v } })
+                OpalSwitchRow(title = "Random jiggle", subtitle = "", checked = profile.joystick.jiggleRandomPattern,
+                    onCheckedChange = { v -> edit { it.joystick.jiggleRandomPattern = v } })
+                OpalSwitchRow(title = "Humanize jiggle", subtitle = "", checked = profile.joystick.jiggleHumanize,
+                    onCheckedChange = { v -> edit { it.joystick.jiggleHumanize = v } })
+                OpalNumericControl(value = profile.joystick.jiggleRandomness, range = 0f..1f, defaultValue = .35f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.jiggleRandomness = v } })
+                OpalNumericControl(value = profile.joystick.jiggleSpeed, range = .1f..10f, defaultValue = 1f,
+                    decimals = 2, onCommit = { v -> edit { it.joystick.jiggleSpeed = v } })
+                OpalText("Engine", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                OpalNumericControl(value = profile.settings.pollingRateHz.toFloat(), range = 30f..240f,
+                    defaultValue = 120f, decimals = 0,
+                    onCommit = { v -> edit { it.settings.pollingRateHz = v.toInt() } })
+                OpalSwitchRow(title = "Controller vibration", subtitle = "", checked = profile.settings.hapticController,
+                    onCheckedChange = { v -> edit { it.settings.hapticController = v } })
+                OpalSwitchRow(title = "Reload haptics", subtitle = "", checked = profile.settings.hapticReload,
+                    onCheckedChange = { v -> edit { it.settings.hapticReload = v } })
+                OpalSwitchRow(title = "Exclusive controller", subtitle = "", checked = profile.settings.exclusiveController,
+                    onCheckedChange = { v -> edit { it.settings.exclusiveController = v } })
                 OpalButton("Done", onDismiss, compact = true)
             }
         }

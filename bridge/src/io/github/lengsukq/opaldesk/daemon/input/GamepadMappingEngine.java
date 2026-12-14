@@ -110,6 +110,7 @@ public enum GamepadMappingEngine {
 
     private volatile float lx, ly, rx, ry;
     private volatile boolean lt, rt, hatUp, hatDown, hatLeft, hatRight;
+    private boolean prevLt, prevRt, prevHatUp, prevHatDown, prevHatLeft, prevHatRight;
     private volatile long lastLoopNs;
     private volatile long lastRecoilNs;
 
@@ -148,9 +149,11 @@ public enum GamepadMappingEngine {
 
     public String stateJson() {
         return String.format(Locale.US,
-                "{\"reader\":%s,\"nodes\":%d,\"events\":%d,\"last\":\"%s\",\"profiles\":%d,\"held\":\"%s\"}",
+                "{\"reader\":%s,\"nodes\":%d,\"events\":%d,\"last\":\"%s\",\"profiles\":%d,\"held\":\"%s\"," +
+                        "\"lx\":%.2f,\"ly\":%.2f,\"rx\":%.2f,\"ry\":%.2f,\"lt\":%s,\"rt\":%s}",
                 readerAlive ? "true" : "false", readerNodes, eventCount,
-                lastEvent.replace('"', '\''), profiles.size(), String.join(",", heldKeys));
+                lastEvent.replace('"', '\''), profiles.size(), String.join(",", heldKeys),
+                lx, ly, rx, ry, lt ? "true" : "false", rt ? "true" : "false");
     }
 
     public synchronized void stop() {
@@ -556,6 +559,20 @@ public enum GamepadMappingEngine {
                 if (hatLeft) r.rawHeld.add("DPAD_LEFT"); else r.rawHeld.remove("DPAD_LEFT");
                 if (hatRight) r.rawHeld.add("DPAD_RIGHT"); else r.rawHeld.remove("DPAD_RIGHT");
             }
+            if (lt != prevLt) { prevLt = lt; dispatchMapped("TRIGGER_L2", lt); }
+            if (rt != prevRt) { prevRt = rt; dispatchMapped("TRIGGER_R2", rt); }
+            if (hatUp != prevHatUp) { prevHatUp = hatUp; dispatchMapped("DPAD_UP", hatUp); }
+            if (hatDown != prevHatDown) { prevHatDown = hatDown; dispatchMapped("DPAD_DOWN", hatDown); }
+            if (hatLeft != prevHatLeft) { prevHatLeft = hatLeft; dispatchMapped("DPAD_LEFT", hatLeft); }
+            if (hatRight != prevHatRight) { prevHatRight = hatRight; dispatchMapped("DPAD_RIGHT", hatRight); }
+        }
+    }
+
+    private void dispatchMapped(String key, boolean down) {
+        for (Map.Entry<String, GamepadProfile> e : profiles.entrySet()) {
+            if (e.getValue() == null) continue;
+            Runtime rt = runtimes.get(e.getKey());
+            if (rt != null) handleButton(e.getValue(), rt, key, down);
         }
     }
 
