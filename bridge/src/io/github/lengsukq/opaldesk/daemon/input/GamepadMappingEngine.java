@@ -185,6 +185,7 @@ public enum GamepadMappingEngine {
             @Override public void onAxis(String axis, float value) { onGamepadAxis(axis, value); }
             @Override public void onReaderState(boolean alive, int count, String names) {
                 readerAlive = alive; readerNodes = count; readerNames = names;
+                System.out.println("OPALDESK_GAMEPAD_READER alive=" + alive + " nodes=" + count + " devices=" + names);
             }
         });
         reader.start();
@@ -208,12 +209,14 @@ public enum GamepadMappingEngine {
     private void startIfNeeded() {
         if (loopRunning.get() || profiles.isEmpty()) return;
         loopRunning.set(true);
+        System.out.println("OPALDESK_GAMEPAD_ENGINE_START profiles=" + profiles.size());
         lastLoopNs = System.nanoTime();
         reader = new GamepadInputReader(new GamepadInputReader.Events() {
             @Override public void onButton(String key, boolean down) { onGamepadButton(key, down); }
             @Override public void onAxis(String axis, float value) { onGamepadAxis(axis, value); }
             @Override public void onReaderState(boolean alive, int count, String names) {
                 readerAlive = alive; readerNodes = count; readerNames = names;
+                System.out.println("OPALDESK_GAMEPAD_READER alive=" + alive + " nodes=" + count + " devices=" + names);
             }
         });
         reader.start();
@@ -512,6 +515,7 @@ public enum GamepadMappingEngine {
     private void onGamepadButton(String key, boolean down) {
         eventCount++;
         lastEvent = key + (down ? " down" : " up");
+        if (eventCount <= 12) System.out.println("OPALDESK_GAMEPAD_EVENT " + lastEvent);
         if (down && !heldKeys.contains(key)) heldKeys.add(key);
         if (!down) heldKeys.remove(key);
         synchronized (lock) {
@@ -655,6 +659,7 @@ public enum GamepadMappingEngine {
     private void onGamepadAxis(String axis, float value) {
         eventCount++;
         lastEvent = axis + "=" + String.format(Locale.US, "%.2f", value);
+        if (eventCount <= 12) System.out.println("OPALDESK_GAMEPAD_EVENT " + lastEvent);
         synchronized (lock) {
             switch (axis) {
                 case "LEFT_X": lx = value; break;

@@ -21,18 +21,25 @@ final class GamepadInputReader {
 
     enum Layout { PLAYSTATION_HID, PLAYSTATION, XBOX, NINTENDO, GENERIC }
 
+    private static final class DeviceMeta {
+        String name;
+        final Map<Integer, long[]> ranges = new LinkedHashMap<>();
+        DeviceMeta(String name) { this.name = name; }
+    }
+
     private static final class NodeInfo {
         final String path;
         final String name;
         final Layout layout;
-        final Map<Integer, long[]> absRanges = new LinkedHashMap<>();
+        final Map<Integer, long[]> absRanges;
         final int rangeMode;
 
-        NodeInfo(String path, String name) {
+        NodeInfo(String path, DeviceMeta meta) {
             this.path = path;
-            this.name = name == null ? "" : name;
+            this.name = meta == null ? "" : meta.name;
+            this.absRanges = meta == null ? new LinkedHashMap<>() : meta.ranges;
             this.layout = classify(this.name);
-            this.rangeMode = detectRangeMode(this.name);
+            this.rangeMode = detectRangeMode(this.absRanges);
         }
 
         private static Layout classify(String name) {
@@ -46,15 +53,21 @@ final class GamepadInputReader {
             return Layout.GENERIC;
         }
 
-        private static int detectRangeMode(String name) {
-            String n = name.toLowerCase(Locale.US);
-            if (n.contains("hid") || n.contains("wireless controller") || n.contains("dualshock") ||
-                    n.contains("dualsense") || n.contains("xbox")) return 2; // unsigned 16-bit
-            if (n.contains("8bit") || n.contains("ipega") || n.contains("mocute")) return 1; // unsigned 8-bit
-            return 0; // signed 16-bit
+        private static int detectRangeMode(Map<Integer, long[]> ranges) {
+            long max = 0;
+            for (long[] r : ranges.values()) max = Math.max(max, r[1]);
+            if (max > 0 && max <= 255) return 1;
+            if (max > 255 && max <= 65535) return 2;
+            return 0;
         }
 
-        float normalize(long raw) {
+        float normalize(int code, long raw) {
+            long[] range = absRanges.get(code);
+            if (range != null && range[1] > range[0]) {
+                float center = (range[0] + range[1]) / 2f;
+                float half = Math.max(1f, (range[1] - range[0]) / 2f);
+                return clamp((raw - center) / half);
+            }
             switch (rangeMode) {
                 case 1: {
                     float d = raw - 128f;
@@ -121,37 +134,49 @@ final class GamepadInputReader {
     boolean isRunning() { return running.get(); }
 
     private List<NodeInfo> discover() {
-        Map<String, String> names = parseGetEventNames();
+        Map<String, DeviceMeta> names = parseGetEventNames();
         File dir = new File("/dev/input");
         File[] files = dir.listFiles((d, name) -> name.startsWith("event"));
         List<NodeInfo> out = new ArrayList<>();
         if (files == null) return out;
         for (File f : files) {
-            String name = names.get(f.getAbsolutePath());
-            if (name == null || name.isEmpty()) continue;
+            DeviceMeta meta = names.get(f.getAbsolutePath());
+            String name = meta == null ? "" : meta.name;
+            if (name.isEmpty()) continue;
             String lower = name.toLowerCase(Locale.US);
             if (!lower.contains("controller") && !lower.contains("gamepad") && !lower.contains("joystick") &&
                     !lower.contains("pad") && !lower.contains("xbox") && !lower.contains("switch")) continue;
-            out.add(new NodeInfo(f.getAbsolutePath(), name));
+            out.add(new NodeInfo(f.getAbsolutePath(), meta));
         }
         return out;
     }
 
-    private static Map<String, String> parseGetEventNames() {
-        Map<String, String> out = new LinkedHashMap<>();
+    private static Map<String, DeviceMeta> parseGetEventNames() {
+        Map<String, DeviceMeta> out = new LinkedHashMap<>();
         ShellCommand.Result r = ShellCommand.runWithTimeout(new String[]{"getevent", "-p"}, 2500L);
         if (!r.isSuccess()) return out;
-        String current = null;
+        DeviceMeta meta = null;
         for (String raw : r.output.split("\\r?\\n")) {
             String line = raw.trim();
             if (line.startsWith("add device") && line.contains("/dev/input/")) {
                 int idx = line.indexOf("/dev/input/");
                 int end = line.indexOf(' ', idx);
-                current = end > 0 ? line.substring(idx, end) : line.substring(idx);
-            } else if (line.startsWith("name:") && current != null) {
-                String name = line.substring(5).trim().replace("\"", "");
-                out.put(current, name);
-                current = null;
+                String path = end > 0 ? line.substring(idx, end) : line.substring(idx);
+                meta = new DeviceMeta("");
+                out.put(path, meta);
+            } else if (line.startsWith("name:") && meta != null) {
+                meta.name = line.substring(5).trim().replace("\"", "");
+            } else if (meta != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("^([0-9a-fA-F]{4})\\s*:.*min\\s+(-?\\d+),\\s*max\\s+(\\d+)")
+                        .matcher(line);
+                if (m.find()) {
+                    try {
+                        int code = Integer.parseInt(m.group(1), 16);
+                        meta.ranges.put(code, new long[]{Long.parseLong(m.group(2)), Long.parseLong(m.group(3))});
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             }
         }
         return out;
@@ -171,7 +196,7 @@ final class GamepadInputReader {
                     if (key != null) events.onButton(key, value != 0);
                 } else if (type == 0x03) {
                     String axis = axisName(code);
-                    if (axis != null) events.onAxis(axis, node.normalize(value));
+                    if (axis != null) events.onAxis(axis, node.normalize(code, value));
                 }
             }
         } catch (Exception ignored) {

@@ -280,7 +280,11 @@ object GamepadMappingRepository {
         BridgeClient.setGamepadMappingAsync(pkg, mutableProfiles.value[pkg]?.let(::payload).orEmpty())
     }
 
-    fun pushAll(ctx: Context?) = mutableProfiles.value.keys.forEach { push(ctx, it) }
+    fun pushAll(ctx: Context?) {
+        io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i(
+            "Gamepad", "pushAll ctx=${ctx != null} profiles=${mutableProfiles.value.size}")
+        mutableProfiles.value.keys.forEach { push(ctx, it) }
+    }
 
     /** Default PS4/DualShock layout: face buttons, shoulders, triggers, D-pad, sticks, paddles. */
     private fun defaultButtons(): MutableList<GamepadButtonConfig> {

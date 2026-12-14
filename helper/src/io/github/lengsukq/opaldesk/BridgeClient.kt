@@ -78,6 +78,7 @@ object BridgeClient {
         appContext = app
         io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(app)
         io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(app)
+        io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository.pushAll(app)
     }
 
     internal val _statusFlow = MutableStateFlow(DaemonStatus())

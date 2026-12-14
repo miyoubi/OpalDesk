@@ -36,7 +36,11 @@ internal fun BridgeClient.pushGamepadGyroAsync(dx: Float, dy: Float) {
 
 internal fun BridgeClient.setGamepadMappingAsync(packageName: String, payload: String) {
     ioExec.execute {
-        val svc = getService() ?: return@execute
+        val svc = getService() ?: run {
+            io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.w("Gamepad", "push skipped: no binder for $packageName")
+            return@execute
+        }
+        io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("Gamepad", "push $packageName ${payload.length}B")
         runCatching {
             transact(
                 svc,
