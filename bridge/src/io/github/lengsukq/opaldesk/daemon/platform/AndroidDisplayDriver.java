@@ -801,6 +801,8 @@ public final class AndroidDisplayDriver
 
     @Override
     public void onDisplayReleased(int displayId) {
+        // Retry any task-scoped inset removal that failed before the virtual display was released.
+        taskLocalStatusInset.retryFailedDetach(displayId);
         PerDisplayInputRouter router = inputRouter;
         if (router != null && displayId > 0) {
             router.releaseDisplayResources(displayId);

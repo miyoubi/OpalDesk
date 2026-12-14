@@ -70,7 +70,7 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if(!lanOk) {disable(watch);return;}
+                if(!lanOk) {System.err.println("OPALDESK_GAMESTREAM_LAN_LOST");disable(watch);return;}
                 synchronized(this){if(enabled && networkWatch == watch && discovery!=null)discovery.start();}
             },2,2,java.util.concurrent.TimeUnit.SECONDS);
             return true;

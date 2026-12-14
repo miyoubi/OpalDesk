@@ -1,6 +1,7 @@
 <resources>
     <string name="trackpad_control_title">桌面遥控器</string>
-    <string name="trackpad_control_settings">设置</string>
+    <string name="trackpad_control_settings">遥控设置</string>
+    <string name="trackpad_local_settings">本机设置</string>
     <string name="trackpad_done">完成</string>
     <string name="trackpad_back_action">返回</string>
     <string name="trackpad_touch_swipe_active">正在触屏滑动</string>

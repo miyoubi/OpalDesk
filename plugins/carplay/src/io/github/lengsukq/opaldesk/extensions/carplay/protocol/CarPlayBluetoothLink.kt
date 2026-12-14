@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import com.mcarplay.app.iap2.Iap2SenderSession
 import com.mcarplay.app.iap2.PinnedAccessoryAuthenticator
+import com.mcarplay.app.iap2.AccessoryAuthenticator
 import com.mcarplay.app.transport.DuplexStream
 import com.mcarplay.app.transport.Iap2LinkChannel
 import io.github.lengsukq.opaldesk.extensions.carplay.CarPlayExtension
@@ -15,12 +16,16 @@ import java.util.function.Consumer
 internal object CarPlayBluetoothLink {
     fun begin(socket:BluetoothSocket,selected:BluetoothDevice,initiator:Boolean,pin:ByteArray,algorithm:String,
         bluetoothMac:String,deviceName:String,onWifi:Consumer<Iap2SenderSession.WifiConfiguration>,
+        onEndpoint:Consumer<Iap2SenderSession.CarPlayEndpoint>):CarPlayExtension.BluetoothLink =
+        begin(socket,selected,initiator,PinnedAccessoryAuthenticator(pin,algorithm),bluetoothMac,deviceName,onWifi,onEndpoint)
+
+    fun begin(socket:BluetoothSocket,selected:BluetoothDevice,initiator:Boolean,trust:AccessoryAuthenticator,
+        bluetoothMac:String,deviceName:String,onWifi:Consumer<Iap2SenderSession.WifiConfiguration>,
         onEndpoint:Consumer<Iap2SenderSession.CarPlayEndpoint>):CarPlayExtension.BluetoothLink {
         var link:Iap2LinkChannel?=null
         try{
             require(bluetoothMac.matches(Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}"))&&bluetoothMac !in setOf("02:00:00:00:00:00","00:00:00:00:00:00"))
             require(deviceName.isNotBlank()&&deviceName.length<=80)
-            val trust=PinnedAccessoryAuthenticator(pin,algorithm)
             if(!socket.isConnected||socket.remoteDevice!=selected||selected.bondState!=BluetoothDevice.BOND_BONDED)throw IOException("selected bonded RFCOMM peer required")
             val input=socket.inputStream;val output=socket.outputStream
             val channel=Iap2LinkChannel(object:DuplexStream{

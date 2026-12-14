@@ -268,7 +268,8 @@ object OpalCastTheme {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     typeface = Typeface.create("sans-serif-medium", if (selected) Typeface.BOLD else Typeface.NORMAL)
                     gravity = Gravity.CENTER
-                    minHeight = dp(ctx, 32)
+                    minHeight = dp(ctx, 48)
+                    isSelected = selected
                     isClickable = true
                     isFocusable = true
                     setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5))
@@ -439,7 +440,7 @@ object OpalCastTheme {
         text = label
         val palette = resolve(ctx)
         setTextColor(textColor)
-        minHeight = dp(ctx, 38)
+        minHeight = dp(ctx, 48)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER

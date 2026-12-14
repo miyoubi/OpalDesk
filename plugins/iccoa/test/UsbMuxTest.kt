@@ -107,6 +107,8 @@ class UsbMuxTest {
             }
             packet(5,cipher.encrypt("""{"type":1,"action":0,"x0":123,"y0":45}""".toByteArray()))
             assertEquals(CarTouch(0,123,45,-1,-1,0),received.poll(2,TimeUnit.SECONDS))
+            packet(5,cipher.encrypt("""{"type":1,"action":1,"count":0}""".toByteArray()))
+            assertEquals(CarTouch(1,123,45,-1,-1,0),received.poll(2,TimeUnit.SECONDS))
             assertTrue(errors.toString(),errors.isEmpty())
         } finally {
             car.close()

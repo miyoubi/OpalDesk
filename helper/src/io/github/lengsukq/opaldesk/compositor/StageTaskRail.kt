@@ -102,9 +102,8 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
         var cursor = 0
         var lastSlowLog = -30_000L
         while (true) {
-            // TextureView.getBitmap is synchronous with HWUI. Spread the old
-            // three-per-200ms budget across separate frames and back off if a
-            // readback stalls. Never acquire more textures under memory pressure.
+            // Passive readback is asynchronous; keep the existing sampling and
+            // memory-pressure budgets without blocking the UI thread.
             if (currentMemoryPressure >= 2) {
                 kotlinx.coroutines.delay(600L)
                 continue
@@ -114,7 +113,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                 val id = previewIds[cursor % previewIds.size]
                 cursor = (cursor + 1) % previewIds.size
                 if (LiveWindowPreviewRegistry.hasRenderedSurface(id)) {
-                    LiveWindowPreviewRegistry.captureLivePreview(id, 160)?.let { livePreviews[id] = it }
+                    LiveWindowPreviewRegistry.capturePassivePreview(id, 160)?.let { livePreviews[id] = it }
                 }
             }
             val elapsed = android.os.SystemClock.uptimeMillis() - started

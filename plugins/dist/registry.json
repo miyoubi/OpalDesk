@@ -3,11 +3,11 @@
   "plugins": [
     {
       "id": "moonlight",
-      "version": "1.0.2",
-      "versionCode": 1000002,
+      "version": "1.0.3",
+      "versionCode": 1000003,
       "hostApi": 3,
       "abi": "arm64-v8a",
-      "payloadSha256": "dd7a1503b9e1c5b9f08c104f966b70bac525ae3f5db1370281f607affabf4838",
+      "payloadSha256": "98b70b46122e2650ecce3e3fa2db1b5f924a217b9ce8a568291c09247e8b271a",
       "path": "moonlight/opaldesk-moonlight.oplugin",
       "manifest": "moonlight/opaldesk-moonlight.oplugin.manifest"
     },
@@ -23,21 +23,21 @@
     },
     {
       "id": "carplay",
-      "version": "0.2.0",
-      "versionCode": 2000,
+      "version": "0.2.2",
+      "versionCode": 2002,
       "hostApi": 3,
       "abi": "any",
-      "payloadSha256": "66f79616d2fa2fa720fe4e53044c4b8f0f37dfb96fcb2376e4e6234413212d89",
+      "payloadSha256": "004449ec58d7b42c42b9967ae2f86e0d34734e00c33e9b060a80ee702656adf4",
       "path": "carplay/opaldesk-carplay.oplugin",
       "manifest": "carplay/opaldesk-carplay.oplugin.manifest"
     },
     {
       "id": "iccoa",
-      "version": "0.2.0",
-      "versionCode": 2000,
+      "version": "0.2.4",
+      "versionCode": 2004,
       "hostApi": 3,
       "abi": "any",
-      "payloadSha256": "94feb92f4815e4f43ba6ab57ec23778b894925c8f4e5abe1c2c731ed7b95a57b",
+      "payloadSha256": "3808e469eecac18233ae1bb45b4b2391f54fa48eb8737f691a8e58a0625c851c",
       "path": "iccoa/opaldesk-iccoa.oplugin",
       "manifest": "iccoa/opaldesk-iccoa.oplugin.manifest"
     }

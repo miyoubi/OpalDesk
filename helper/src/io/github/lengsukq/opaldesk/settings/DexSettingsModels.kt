@@ -125,7 +125,7 @@ object DexSettingsCatalog {
             keywords = listOf(
                 "输入法", "键盘", "锁定", "键鼠", "映射", "鼠标", "触控板", "灵敏度", "快捷键",
                 "ime", "keyboard", "lock", "binding", "mouse", "pointer", "trackpad", "sensitivity", "shortcut",
-                "数位板", "数位屏", "触控笔", "手柄", "tablet", "stylus", "gamepad",
+                "手势", "多指", "gestures", "touch", "数位板", "数位屏", "触控笔", "手柄", "tablet", "stylus", "gamepad",
             ),
             badgeColor = Color(0xFFFF9F0A),
             glyph = ChromeGlyph.KEYBOARD,
@@ -170,11 +170,11 @@ object DexSettingsCatalog {
         ),
         DexSettingsCategoryMeta(
             category = DexSettingsCategory.ABOUT,
-            titleZh = "关于 OpalDesk",
-            titleEn = "About OpalDesk",
+            titleZh = "关于与更新",
+            titleEn = "About & updates",
             subtitleZh = "应用版本、构建号与 GitHub 仓库",
             subtitleEn = "Version, build number & GitHub repository",
-            keywords = listOf("软件信息", "源码", "开源", "software", "source code", "release"),
+            keywords = listOf("关于 OpalDesk", "About OpalDesk", "软件信息", "源码", "开源", "software", "source code", "release"),
             badgeColor = Color(0xFF526AA3),
             glyph = ChromeGlyph.EXTERNAL_MONITOR,
         ),

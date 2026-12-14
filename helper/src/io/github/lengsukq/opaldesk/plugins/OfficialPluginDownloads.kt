@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.plugins
 
 import android.content.Context
+import io.github.lengsukq.opaldesk.update.AppUpdateLogic.DownloadRoute
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -32,6 +33,21 @@ internal object OfficialPluginDownloads {
             (uri.host in allowedHosts || (uri.host == "raw.githubusercontent.com" &&
                 uri.rawPath in repositoryPaths && uri.rawQuery == null))
 
+    // Only a selected mirror may wrap an already validated official URL.
+    internal fun routedUrl(url: String, route: DownloadRoute): URI {
+        val official = URI(url)
+        if (!allowed(official)) throw IOException("Untrusted plugin source")
+        return if (route == DownloadRoute.DIRECT) official else URI(route.proxyPrefix + url)
+    }
+
+    internal fun allowedForRoute(uri: URI, route: DownloadRoute, original: String): Boolean {
+        if (allowed(uri)) return true
+        if (route == DownloadRoute.DIRECT) return false
+        return uri.scheme == "https" && uri.host == route.proxyHost && uri.userInfo == null &&
+            (uri.port == -1 || uri.port == 443) && uri.fragment == null &&
+            uri == routedUrl(original, route)
+    }
+
     private class NotPublished : IOException("not_published")
 
     enum class Channel { REPOSITORY, LEGACY }
@@ -42,20 +58,20 @@ internal object OfficialPluginDownloads {
         return if (channel == Channel.REPOSITORY) descriptor.releaseUrl else descriptor.legacyReleaseUrl
     }
 
-    suspend fun download(ctx: Context, id: String, channel: Channel, progress: (Int?) -> Unit): File {
+    suspend fun download(ctx: Context, id: String, channel: Channel, route: DownloadRoute, progress: (Int?) -> Unit): File {
         val descriptor = OfficialPluginCatalog.find(id) ?: throw IOException("Unknown official plugin")
         // Never switch sources after a signed manifest has been selected.
         return try {
-            downloadFrom(ctx, id, assetUrl(id, channel), descriptor.maxDownloadBytes, progress)
+            downloadFrom(ctx, id, assetUrl(id, channel), descriptor.maxDownloadBytes, route, progress)
         } catch (_: NotPublished) {
             throw IOException("release_changed")
         }
     }
 
-    suspend fun manifest(ctx: Context, id: String): PublishedManifest {
+    suspend fun manifest(ctx: Context, id: String, route: DownloadRoute): PublishedManifest {
         val descriptor = OfficialPluginCatalog.find(id) ?: throw IOException("Unknown official plugin")
         suspend fun from(channel: Channel): PublishedManifest {
-            val file = downloadFrom(ctx, id, assetUrl(id, channel) + ".manifest", 2048L) {}
+            val file = downloadFrom(ctx, id, assetUrl(id, channel) + ".manifest", 2048L, route) {}
             try { return PublishedManifest(file.readBytes(), channel) } finally { file.delete() }
         }
         return try {
@@ -66,18 +82,20 @@ internal object OfficialPluginDownloads {
         }
     }
 
-    private suspend fun downloadFrom(ctx: Context, id: String, url: String, maxBytes: Long, progress: (Int?) -> Unit): File {
+    private suspend fun downloadFrom(ctx: Context, id: String, url: String, maxBytes: Long, route: DownloadRoute, progress: (Int?) -> Unit): File {
         val file = File.createTempFile("$id-", ".oplugin", ctx.cacheDir)
         try {
-            var uri = URI(url)
+            var uri = routedUrl(url, route)
             repeat(5) {
                 currentCoroutineContext().ensureActive()
-                if (!allowed(uri)) throw IOException("Untrusted plugin redirect")
+                if (!allowedForRoute(uri, route, url)) throw IOException("Untrusted plugin redirect")
                 val conn = uri.toURL().openConnection() as HttpsURLConnection
                 try {
                     conn.instanceFollowRedirects = false
                     conn.connectTimeout = 15_000
                     conn.readTimeout = 15_000
+                    conn.useCaches = false
+                    conn.setRequestProperty("Cache-Control", "no-cache")
                     val status = conn.responseCode
                     if (status in listOf(301, 302, 303, 307, 308)) {
                         val target = conn.getHeaderField("Location") ?: throw IOException("Missing redirect")

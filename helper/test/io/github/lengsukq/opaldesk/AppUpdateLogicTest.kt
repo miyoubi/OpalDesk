@@ -9,6 +9,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdateLogicTest {
+    @Test
+    fun betaBatchOrderingAndDefaultChannel() {
+        assertEquals("1.0.40-r1", AppUpdateLogic.installedVersion("1.0.40", "r1"))
+        assertEquals(AppUpdateLogic.UpdateChannel.BETA, AppUpdateLogic.defaultChannel("r1"))
+        assertEquals(AppUpdateLogic.UpdateChannel.STABLE, AppUpdateLogic.defaultChannel(""))
+        assertTrue(AppUpdateLogic.isNewerVersion("1.0.40-r2", "beta-v1.0.40-r10"))
+        assertTrue(AppUpdateLogic.isNewerVersion("1.0.40-r10", "v1.0.40"))
+        assertFalse(AppUpdateLogic.isNewerVersion("1.0.40-r10", "beta-v1.0.40-r2"))
+    }
+
+    @Test
+    fun betaListUsesNewestInstallableHostBuildAndSkipsDrafts() {
+        fun release(batch: Int, draft: Boolean = false, name: String = "OpalDesk.apk"): String {
+            val tag = "beta-v1.0.40-r$batch"
+            return """{"tag_name":"$tag","draft":$draft,"prerelease":true,"assets":[{"name":"$name","browser_download_url":"https://github.com/Su163/OpalDesk/releases/download/$tag/$name"}]}"""
+        }
+        val list = listOf(release(2), release(10, name = "v1.0.40-r10-OpalDesk.apk"), release(11, true), release(12, name = "v1.0.40-r12-OpalCast-Receiver.apk")).joinToString(",", "[", "]")
+        assertEquals("beta-v1.0.40-r10", AppUpdateLogic.parseBetaReleaseList(list)?.tagName)
+        assertNull(AppUpdateLogic.parseLatestReleaseJson(release(10)))
+    }
+
 
     @Test
     fun reminderSnoozeExpiresAfterSevenDaysAndDoesNotBecomePermanent() {

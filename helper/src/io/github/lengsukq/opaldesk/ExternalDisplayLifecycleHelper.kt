@@ -32,6 +32,23 @@ import kotlin.math.roundToInt
 private const val EXT_LIFECYCLE_TAG = "OpalExtDesktop"
 private const val SHELL_RELAUNCH_DELAY_MS = 140L
 
+/** Read only Display 0, even when the calling Activity lives on an external display. */
+@Suppress("DEPRECATION")
+internal fun logPrimaryDisplayConfiguration(ctx: Context, phase: String, targetDisplayId: Int) {
+    runCatching {
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val metrics = android.util.DisplayMetrics()
+        display.getRealMetrics(metrics)
+        val config = ctx.applicationContext.createDisplayContext(display).resources.configuration
+        OpalLogStore.i(EXT_LIFECYCLE_TAG, "PRIMARY_CONFIG phase=$phase target=$targetDisplayId " +
+            "size=${metrics.widthPixels}x${metrics.heightPixels} dpi=${metrics.densityDpi} " +
+            "rotation=${display.rotation} orientation=${config.orientation} " +
+            "dp=${config.screenWidthDp}x${config.screenHeightDp} smallestDp=${config.smallestScreenWidthDp} " +
+            "configDpi=${config.densityDpi} fontScale=${config.fontScale}")
+    }.onFailure { OpalLogStore.w(EXT_LIFECYCLE_TAG, "PRIMARY_CONFIG unavailable phase=$phase: ${it.javaClass.simpleName}") }
+}
+
 internal fun applyPreferredPeakDisplayMode(
     window: Window,
     targetDisplay: Display?,

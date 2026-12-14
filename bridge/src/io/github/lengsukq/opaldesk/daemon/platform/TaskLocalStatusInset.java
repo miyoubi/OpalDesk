@@ -25,6 +25,7 @@ final class TaskLocalStatusInset {
         final Object token;
         final IBinder owner = new Binder();
         int width;
+        boolean removalPending;
 
         Entry(int taskId, Object token) {
             this.taskId = taskId;
@@ -39,6 +40,10 @@ final class TaskLocalStatusInset {
     synchronized void reconcile(int displayId, int taskId, int width) {
         if (unsupported || displayId <= 0 || taskId <= 0 || width <= 0) return;
         Entry old = entries.get(displayId);
+        if (old != null && old.removalPending) {
+            if (!detach(displayId)) return;
+            old = null;
+        }
         if (old != null && old.taskId == taskId && old.width == width) return;
         // Resolve the exact live task on the owned display, never a recent task
         // or a task belonging to the physical desktop.
@@ -48,7 +53,8 @@ final class TaskLocalStatusInset {
             return;
         }
         if (old != null && (old.taskId != taskId || !old.token.equals(token))) {
-            detach(displayId);
+            // Never overwrite an owner whose removal failed; its task may have moved to Display 0.
+            if (!detach(displayId)) return;
             old = null;
         }
         Entry entry = old != null ? old : new Entry(taskId, token);
@@ -82,9 +88,9 @@ final class TaskLocalStatusInset {
         if (entry != null) reconcile(displayId, entry.taskId, width);
     }
 
-    synchronized void detach(int displayId) {
-        Entry entry = entries.remove(displayId);
-        if (entry == null) return;
+    synchronized boolean detach(int displayId) {
+        Entry entry = entries.get(displayId);
+        if (entry == null) return true;
         try {
             Class<?> transaction = Class.forName("android.window.WindowContainerTransaction");
             Class<?> containerToken = Class.forName("android.window.WindowContainerToken");
@@ -92,9 +98,19 @@ final class TaskLocalStatusInset {
             transaction.getMethod("removeInsetsSource", containerToken, IBinder.class, int.class, int.class)
                     .invoke(wct, entry.token, entry.owner, 0, WindowInsets.Type.statusBars());
             apply(transaction, wct);
+            entries.remove(displayId);
+            System.out.println("OPALDESK_TASK_INSET_REMOVED displayId=" + displayId + " taskId=" + entry.taskId);
+            return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            entry.removalPending = true;
             System.err.println("OPALDESK_TASK_INSET_REMOVE_WARN displayId=" + displayId + " " + failure);
+            return false;
         }
+    }
+
+    synchronized void retryFailedDetach(int displayId) {
+        Entry entry = entries.get(displayId);
+        if (entry != null && entry.removalPending) detach(displayId);
     }
 
     synchronized void detachAll() {

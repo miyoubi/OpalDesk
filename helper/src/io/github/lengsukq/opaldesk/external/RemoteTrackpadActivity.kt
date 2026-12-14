@@ -3,7 +3,6 @@ package io.github.lengsukq.opaldesk.external
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.core.view.WindowCompat
 import io.github.lengsukq.opaldesk.BridgeClient
-import io.github.lengsukq.opaldesk.MainActivity
+import io.github.lengsukq.opaldesk.openConsoleOnPrimaryDisplay
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
@@ -475,10 +474,6 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
 
     private fun openConsole() {
-        startActivity(
-            Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            },
-        )
+        openConsoleOnPrimaryDisplay(this)
     }
 }

@@ -614,7 +614,7 @@ private fun ExposeWindowCard(
     var previewBmp by remember(win.windowId) { mutableStateOf<Bitmap?>(LiveWindowPreviewRegistry.getCachedPreview(win.windowId)) }
     LaunchedEffect(win.windowId, win.snapshotVersion, isOpen) {
         if (!isOpen) return@LaunchedEffect
-        val liveSnap = LiveWindowPreviewRegistry.captureLivePreview(win.windowId)
+        val liveSnap = LiveWindowPreviewRegistry.capturePassivePreview(win.windowId)
         previewBmp = if (liveSnap != null && !liveSnap.isRecycled) {
             liveSnap
         } else {

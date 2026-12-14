@@ -69,6 +69,9 @@ fun ConsoleDisplaySettingsTab(
     val imeState by BridgeClient.imeStateFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val workingProfile = profileState.workingConfig
+    val currentFps = workingProfile.targetFps
+    val currentDpi = workingProfile.windowDpiScalePct
+    val currentSupersample = workingProfile.displayPreferences.windowSupersampleMode ?: status.windowSupersampleMode
     val activeSlot = profileState.activeSavedSlot
     val slotAutoCustomResEnabled = !activeSlot.isLocalOnlySlot && activeSlot.autoCustomResolutionEnabled
     val slotNative1To1Enabled = !activeSlot.isLocalOnlySlot && activeSlot.externalNative1To1
@@ -177,7 +180,7 @@ fun ConsoleDisplaySettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 OpalText(text = stringResource(R.string.display_fps_scale_title), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                val fpsLabel = if (status.targetFps > 0) "${status.targetFps}Hz" else stringResource(R.string.display_fps_auto)
+                val fpsLabel = if (currentFps > 0) "${currentFps}Hz" else stringResource(R.string.display_fps_auto)
                 OpalStatusBadge(
                     label = "$fpsLabel · ${(extUiScale * 100f).roundToInt()}%",
                     color = OpalPalette.AccentBlue,
@@ -187,19 +190,29 @@ fun ConsoleDisplaySettingsTab(
 
             OpalText(text = stringResource(R.string.display_target_fps), fontSize = 12.sp, color = OpalPalette.TextSecondary)
             Spacer(Modifier.height(5.dp))
-            val fpsOptions = listOf(0, 60, 90, 100, 120)
-            val fpsIdx = fpsOptions.indexOf(status.targetFps).let { if (it >= 0) it else 0 }
+            val fpsOptions = displayFrameRates
+            val fpsIdx = fpsOptions.indexOf(currentFps).let { if (it >= 0) it else 0 }
             OpalSegmentedRow(
-                options = listOf(stringResource(R.string.common_auto), "60Hz", "90Hz", "100Hz", "120Hz"),
+                options = fpsOptions.map { if (it == 0) stringResource(R.string.common_auto) else "${it}Hz" },
                 selectedIndex = fpsIdx,
                 onSelect = { idx ->
                     BridgeClient.updateDisplayPrefsAsync(
                         targetFps = fpsOptions[idx],
-                        windowDpiScalePct = status.windowDpiScalePct,
+                        windowDpiScalePct = currentDpi,
                     )
                 },
             )
 
+            Spacer(Modifier.height(12.dp))
+            val zh = ctx.resources.configuration.locales[0].language == "zh"
+            OpalText(if (zh) "窗口内容 DPI 缩放" else "Window DPI scale", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+            OpalNumericControl(
+                value = currentDpi.toFloat(),
+                range = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT.toFloat()..
+                    io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MAX_DPI_SCALE_PERCENT.toFloat(),
+                defaultValue = 100f, suffix = "%", step = 1f,
+                onCommit = { BridgeClient.updateDisplayPrefsAsync(currentFps, it.roundToInt()) },
+            )
             Spacer(Modifier.height(12.dp))
             OpalText(text = stringResource(R.string.display_ui_scale_title), fontSize = 12.sp, color = OpalPalette.TextSecondary)
             Spacer(Modifier.height(5.dp))
@@ -211,7 +224,7 @@ fun ConsoleDisplaySettingsTab(
             Spacer(Modifier.height(12.dp))
             OpalText(text = stringResource(R.string.display_supersample_title), fontSize = 12.sp, color = OpalPalette.TextSecondary)
             Spacer(Modifier.height(3.dp))
-            val supersampleHint = when (status.windowSupersampleMode) {
+            val supersampleHint = when (currentSupersample) {
                 BridgeProtocol.WindowSupersample.BALANCED ->
                     stringResource(R.string.display_supersample_balanced_hint)
                 BridgeProtocol.WindowSupersample.NATIVE_1X ->
@@ -226,7 +239,7 @@ fun ConsoleDisplaySettingsTab(
                 BridgeProtocol.WindowSupersample.BALANCED,
                 BridgeProtocol.WindowSupersample.NATIVE_1X,
             )
-            val supersampleIdx = supersampleModes.indexOf(status.windowSupersampleMode).let { if (it >= 0) it else 0 }
+            val supersampleIdx = supersampleModes.indexOf(currentSupersample).let { if (it >= 0) it else 0 }
             OpalSegmentedRow(
                 options = listOf(
                     stringResource(R.string.display_supersample_compat),
@@ -236,8 +249,8 @@ fun ConsoleDisplaySettingsTab(
                 selectedIndex = supersampleIdx,
                 onSelect = { idx ->
                     BridgeClient.updateDisplayPrefsAsync(
-                        targetFps = status.targetFps,
-                        windowDpiScalePct = status.windowDpiScalePct,
+                        targetFps = currentFps,
+                        windowDpiScalePct = currentDpi,
                         windowSupersampleMode = supersampleModes[idx],
                     )
                 },
@@ -387,3 +400,5 @@ internal fun formatCompactResolutionBadge(width: Int, height: Int, hz: Int): Str
     }
     return if (hz > 0) "$label · ${hz}Hz" else label
 }
+
+internal val displayFrameRates = listOf(0, 60, 90, 100, 120)

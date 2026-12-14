@@ -213,7 +213,9 @@ public final class OpalDeskDaemon implements Runnable {
         if (services != null) {
             services.configurePseudoBlackout(config::isPseudoBlackoutPreferred,
                     () -> !remoteBridge.hasActiveMirrorSession()
-                            && (remoteBridge.hasActiveDesktopSession() || hasReadyPhysicalDesktop()),
+                            && (remoteBridge.hasActiveDesktopSession() || hasReadyPhysicalDesktop()
+                                || (!remoteBridge.hasAnyActiveSession()
+                                    && DesktopOwnership.INSTANCE.mayLaunchPhysical())),
                     new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge));
             services.setHostScreenPowerChangeListener(screenOff -> {
                 helperBridge.pushRemoteStateChanged();

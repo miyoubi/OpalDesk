@@ -134,8 +134,7 @@ internal object CastAndCompanionPrefs {
     }
 
     fun setPseudoBlackoutMode(ctx: Context?, enabled: Boolean) {
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_PSEUDO_BLACKOUT_MODE, enabled)?.apply()
-        _pseudoBlackoutFlow.value = enabled
+        ProfileConfigStore.persistSlotDisplayPreferences(ctx) { it.copy(pseudoBlackout = enabled) }
     }
 
     fun normalizeCastBitrateKbps(raw: Int): Int =
@@ -144,9 +143,7 @@ internal object CastAndCompanionPrefs {
     private fun normalizeAudioBitrate(raw: Int): Int = if (raw in castAudioBitrates) raw else 256_000
 
     fun setCastAudioBitrate(ctx: Context?, bitrate: Int) {
-        val value = normalizeAudioBitrate(bitrate)
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_CAST_AUDIO_BITRATE, value)?.apply()
-        _castAudioBitrateFlow.value = value
+        ProfileConfigStore.persistSlotDisplayPreferences(ctx) { it.copy(audioBitrate = bitrate) }
     }
 
     fun formatBitrateLabel(kbps: Int): String =
@@ -234,13 +231,18 @@ internal object CastAndCompanionPrefs {
     }
 
     fun isAutoBlackoutOnCast(ctx: Context?): Boolean {
-        AppPrefs.hydrateFlows(ctx)
+        ProfileConfigStore.hydrate(ctx)
         return _autoBlackoutOnCastFlow.value
     }
 
     fun setAutoBlackoutOnCast(ctx: Context?, enabled: Boolean) {
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_AUTO_BLACKOUT_ON_CAST, enabled)?.apply()
-        _autoBlackoutOnCastFlow.value = enabled
+        ProfileConfigStore.persistSlotDisplayPreferences(ctx) { it.copy(autoBlackout = enabled) }
+    }
+
+    internal fun applySlotDisplayPreferences(prefs: SlotDisplayPreferences) {
+        _autoBlackoutOnCastFlow.value = prefs.autoBlackout
+        _pseudoBlackoutFlow.value = prefs.pseudoBlackout
+        _castAudioBitrateFlow.value = prefs.audioBitrate
     }
 
     @Synchronized

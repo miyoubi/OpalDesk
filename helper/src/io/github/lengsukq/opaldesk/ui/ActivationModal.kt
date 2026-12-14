@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,9 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.web.WebActivationService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Beginner-friendly 5-channel Rootless-First Activation Modal:
@@ -65,6 +69,7 @@ fun ActivationModal(
     onRequestLocalNetworkPerm: () -> Unit = {},
     onDismiss: () -> Unit,
     onActivated: () -> Unit,
+    onOpenFaq: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val daemonStatus by BridgeClient.statusFlow.collectAsState()
@@ -106,7 +111,20 @@ fun ActivationModal(
     var connectPortText by remember { mutableStateOf("") }
 
     // Shizuku state
-    var shizukuSummary by remember { mutableStateOf(ShizukuBootstrap.buildStateSummary(ctx)) }
+    val shizukuScope = rememberCoroutineScope()
+    var shizukuSummary by remember { mutableStateOf(ctx.getString(R.string.activation_working)) }
+    var shizukuReady by remember { mutableStateOf(false) }
+    var shizukuRefresh by remember { mutableIntStateOf(0) }
+    var shizukuChecking by remember { mutableStateOf(false) }
+    LaunchedEffect(shizukuRefresh, tabIndex) {
+        if (tabIndex != 0) return@LaunchedEffect
+        shizukuReady = false
+        val state = withContext(Dispatchers.IO) {
+            ShizukuBootstrap.buildStateSummary(ctx) to ShizukuBootstrap.isReadyAndGranted()
+        }
+        shizukuSummary = state.first
+        shizukuReady = state.second
+    }
     var autoShizuku by remember { mutableStateOf(AppPrefs.isAutoShizukuEnabled(ctx)) }
 
     // Root state
@@ -156,9 +174,9 @@ fun ActivationModal(
         if (cur.connectPort > 0) connectPortText = cur.connectPort.toString()
 
         ShizukuBootstrap.bindUiCallbacks(
-            onStateChanged = { shizukuSummary = ShizukuBootstrap.buildStateSummary(ctx) },
+            onStateChanged = { shizukuRefresh++ },
             onPermissionResult = { granted ->
-                shizukuSummary = ShizukuBootstrap.buildStateSummary(ctx)
+                shizukuRefresh++
                 if (granted) {
                     isBusy = true
                     AdbBootstrap.shizukuBootstrapAsync(ctx, autoShizuku, progressListener)
@@ -278,18 +296,32 @@ fun ActivationModal(
 
                     0 -> ShizukuActivationPane(
                         ctx = ctx,
-                        isBusy = isBusy,
+                        isBusy = isBusy || shizukuChecking,
                         summary = shizukuSummary,
+                        ready = shizukuReady,
                         autoShizuku = autoShizuku,
                         onAutoShizukuChange = {
                             autoShizuku = it
                             AppPrefs.setAutoShizukuEnabled(ctx, it)
                         },
                         onActivate = {
-                            if (ShizukuBootstrap.isReadyAndGranted()) {
-                                AdbBootstrap.shizukuBootstrapAsync(ctx, autoShizuku, progressListener)
-                            } else if (!ShizukuBootstrap.requestPermissionIfPossible()) {
-                                ShizukuBootstrap.openShizukuAppOrWebsite(ctx)
+                            if (!shizukuChecking) {
+                                shizukuChecking = true
+                                shizukuScope.launch {
+                                    try {
+                                        val action = withContext(Dispatchers.IO) {
+                                            when {
+                                                ShizukuBootstrap.isReadyAndGranted() -> 1
+                                                ShizukuBootstrap.requestPermissionIfPossible() -> 2
+                                                else -> 0
+                                            }
+                                        }
+                                        if (action == 1) AdbBootstrap.shizukuBootstrapAsync(ctx, autoShizuku, progressListener)
+                                        else if (action == 0) ShizukuBootstrap.openShizukuAppOrWebsite(ctx)
+                                    } finally {
+                                        shizukuChecking = false
+                                    }
+                                }
                             }
                         },
                     )
@@ -326,6 +358,11 @@ fun ActivationModal(
                             )
                         },
                     )
+                }
+
+                if (!daemonStatus.connected && !isBusy) {
+                    Spacer(Modifier.height(12.dp))
+                    DashboardFaqCard(onOpenFaq, activationHelp = true)
                 }
 
                 if (feedbackText.isNotBlank()) {
@@ -475,6 +512,7 @@ private fun ShizukuActivationPane(
     ctx: Context,
     isBusy: Boolean,
     summary: String,
+    ready: Boolean,
     autoShizuku: Boolean,
     onAutoShizukuChange: (Boolean) -> Unit,
     onActivate: () -> Unit,
@@ -483,7 +521,7 @@ private fun ShizukuActivationPane(
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         OpalButton(
-            label = stringResource(if (ShizukuBootstrap.isReadyAndGranted()) R.string.activation_shizuku_go else R.string.activation_shizuku_auth),
+            label = stringResource(if (ready) R.string.activation_shizuku_go else R.string.activation_shizuku_auth),
             enabled = !isBusy,
             onClick = onActivate,
             modifier = Modifier.weight(1f),
@@ -495,6 +533,24 @@ private fun ShizukuActivationPane(
             onClick = { ShizukuBootstrap.openShizukuAppOrWebsite(ctx) },
         )
     }
+    Spacer(Modifier.height(8.dp))
+    OpalButton(
+        label = stringResource(R.string.activation_shizuku_tutorial),
+        compact = true,
+        filled = false,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !isBusy,
+        onClick = {
+            val url = "https://www.bilibili.com/video/BV1pd1LBFES7/"
+            try {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: android.content.ActivityNotFoundException) {
+                val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Shizuku tutorial", url))
+                android.widget.Toast.makeText(ctx, R.string.activation_shizuku_tutorial_copied, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        },
+    )
     Spacer(Modifier.height(8.dp))
     OpalSwitchRow(
         title = stringResource(R.string.activation_shizuku_auto_title),

@@ -35,13 +35,15 @@ class CarPlayExtensionImpl : CarPlayExtension, ProjectionProvider {
         onEndpoint:java.util.function.Consumer<com.mcarplay.app.iap2.Iap2SenderSession.CarPlayEndpoint>)=
         io.github.lengsukq.opaldesk.extensions.carplay.protocol.CarPlayBluetoothLink.begin(socket,selected,initiator,certificatePin,signatureAlgorithm,bluetoothMac,deviceName,onWifi,onEndpoint)
     override fun settings() = PluginSettings(listOf(
-        Option("accessory_pin",Kind.INPUT,"配件证书 SHA-256","Accessory certificate SHA-256",
-            "无线连接需从可信渠道获取车机证书指纹","Wireless requires a provisioned fingerprint",
+        Option("accessory_pin",Kind.INPUT,"高级 · 配件证书 SHA-256（选填）","Advanced · certificate SHA-256 (optional)",
+            "留空时首次确认车机身份；有厂商提供的可信指纹时建议填写","Leave blank for first-use confirmation; prefer a vendor-provided trusted pin",
             "",emptyList(),0,95,0),
-        Option("algorithm",Kind.SELECT,"配件签名算法","Accessory signature","按车机证书选择","Match the provisioned profile",
-            "SHA256withECDSA",listOf("SHA256withECDSA","SHA384withECDSA","SHA256withRSA").map { Choice(it,it,it) },0,0,0),
+        Option("accessory_peer",Kind.INPUT,"手动指纹适用车机（蓝牙 MAC）","Manual pin receiver (Bluetooth MAC)",
+            "指定车机后不影响其他车辆；旧配置留空仍全局生效","Scope to one receiver; blank preserves legacy global pin behavior","",emptyList(),0,17,0),
+        Option("algorithm",Kind.SELECT,"高级 · 配件签名算法","Advanced · accessory signature","自动识别；仅手动指纹模式可覆盖","Automatic; override only with a manual pin",
+            "auto",listOf(Choice("auto","自动","Automatic"))+listOf("SHA256withECDSA","SHA384withECDSA","SHA256withRSA").map { Choice(it,it,it) },0,0,0),
         Option("wired_peer",Kind.INPUT,"USB 网络车机地址","Wired receiver address",
-            "系统已建立 USB 网络时填写车机 IP","Requires an active USB network","",emptyList(),0,64,0),
+            "留空自动识别唯一 USB 网络网关；识别失败可手动填写车机 IP","Leave blank to discover a unique USB gateway; enter the receiver IP if needed","",emptyList(),0,64,0),
         Option("airplay_port",Kind.INPUT,"AirPlay 端口","AirPlay port","优先使用车机声明的端口","Used if no port is announced","5000",emptyList(),0,5,0),
         Option("bitrate",Kind.SLIDER,"视频码率 (Mbps)","Video bitrate (Mbps)","","","6",emptyList(),2,12,1),
         Option("audio",Kind.SWITCH,"桌面应用声音","Desktop audio","","","true",emptyList(),0,0,0),

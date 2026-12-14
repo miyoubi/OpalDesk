@@ -244,16 +244,12 @@ internal fun ConsoleNotificationAndCompanionCard(
 
 @Composable
 internal fun ConsoleAudioMediaCard(
-    audioRouteMode: Int,
     splitAudioOn: Boolean,
     forcePhoneSpeaker: Boolean,
     remoteMicEnabled: Boolean,
-    remoteCameraEnabled: Boolean,
-    canUseRootCamera: Boolean,
     effectiveCameraEnabled: Boolean,
     navController: ConsoleNavigationController?,
 ) {
-    val ctx = LocalContext.current
     val audioSummary = when {
         forcePhoneSpeaker -> stringResource(R.string.settings_force_phone_speaker_badge)
         splitAudioOn && (remoteMicEnabled || effectiveCameraEnabled) -> stringResource(R.string.settings_audio_sum_split_media)
@@ -274,83 +270,7 @@ internal fun ConsoleAudioMediaCard(
         },
         defaultExpanded = false,
     ) {
-        OpalText(text = stringResource(R.string.settings_audio_mode_label), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(3.dp))
-        OpalText(
-            text = if (splitAudioOn) {
-                stringResource(R.string.settings_audio_split_hint)
-            } else {
-                stringResource(R.string.settings_audio_all_hint)
-            },
-            fontSize = 11.5.sp,
-            color = OpalPalette.TextSecondary,
-            lineHeight = 16.sp,
-        )
-        Spacer(Modifier.height(7.dp))
-        OpalSegmentedRow(
-            options = listOf(stringResource(R.string.settings_audio_opt_all), stringResource(R.string.settings_audio_opt_split)),
-            selectedIndex = audioRouteMode.coerceIn(
-                BridgeProtocol.AudioRoute.ALL_TO_DEX,
-                BridgeProtocol.AudioRoute.SPLIT_BY_APP,
-            ),
-            onSelect = { mode ->
-                BridgeClient.setAudioRouteModeAsync(ctx, mode) {
-                    val msg = if (mode == BridgeProtocol.AudioRoute.SPLIT_BY_APP) {
-                        ctx.getString(R.string.settings_audio_toast_split)
-                    } else {
-                        ctx.getString(R.string.settings_audio_toast_all)
-                    }
-                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
-        Spacer(Modifier.height(8.dp))
-        HostAudioPreferenceSelector()
-        Spacer(Modifier.height(8.dp))
-        OpalSwitchRow(
-            title = stringResource(R.string.settings_mic_title),
-            subtitle = stringResource(R.string.settings_mic_sub),
-            checked = remoteMicEnabled,
-            onCheckedChange = { enabled ->
-                BridgeClient.setRemoteMediaConfigAsync(ctx, enabled, effectiveCameraEnabled) {
-                    Toast.makeText(
-                        ctx,
-                        ctx.getString(if (enabled) R.string.settings_mic_toast_on else R.string.settings_mic_toast_off),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            },
-        )
-        OpalSwitchRow(
-            title = stringResource(R.string.settings_cam_title),
-            subtitle = if (!canUseRootCamera) {
-                stringResource(R.string.settings_cam_sub_no_root)
-            } else {
-                stringResource(R.string.settings_cam_sub_ready)
-            },
-            checked = effectiveCameraEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled && !canUseRootCamera) {
-                    if (remoteCameraEnabled) {
-                        AppPrefs.setRemoteCameraEnabled(ctx, false)
-                    }
-                    Toast.makeText(
-                        ctx,
-                        ctx.getString(R.string.settings_cam_toast_no_root),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    return@OpalSwitchRow
-                }
-                BridgeClient.setRemoteMediaConfigAsync(ctx, remoteMicEnabled, enabled) { ok ->
-                    val msg = when {
-                        !enabled -> ctx.getString(R.string.settings_cam_toast_off)
-                        ok -> ctx.getString(R.string.settings_cam_toast_on)
-                        else -> ctx.getString(R.string.settings_cam_toast_no_root)
-                    }
-                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
+        MediaSettingsControls()
     }
 }
 
@@ -441,6 +361,44 @@ internal fun ConsoleSessionMaintenanceCard(
     navController: ConsoleNavigationController?,
     onStopEngine: () -> Unit,
 ) {
+    val ctx = LocalContext.current
+    val zh = ctx.resources.configuration.locales[0].language == "zh"
+    var pendingAction by remember(status.connected) { mutableStateOf<Int?>(null) }
+    pendingAction?.let { action ->
+        val stop = action == R.string.settings_stop_engine
+        OpalPortalDialog(modalKey = "session_maintenance", onDismissRequest = { pendingAction = null }) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f))
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { pendingAction = null }
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MacGlassSectionCard(modifier = Modifier.widthIn(max = 380.dp)
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
+                    OpalText(stringResource(action), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    OpalText(
+                        when {
+                            stop && zh -> "将停止引擎并退出 OpalDesk。请先保存窗口中的工作。"
+                            stop -> "OpalDesk will stop the engine and exit. Save your work first."
+                            zh -> "将关闭所有窗口并移除任务，未保存的内容可能丢失。"
+                            else -> "All windows and tasks will close. Unsaved changes may be lost."
+                        },
+                        fontSize = 13.sp, color = OpalPalette.TextSecondary,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    OpalButton(label = stringResource(action), modifier = Modifier.fillMaxWidth(),
+                        accent = OpalPalette.AccentDanger, onClick = {
+                            pendingAction = null
+                            if (stop) onStopEngine() else BridgeClient.closeAllWindowsAsync(removeTasks = true)
+                        })
+                    Spacer(Modifier.height(8.dp))
+                    OpalButton(label = stringResource(android.R.string.cancel), modifier = Modifier.fillMaxWidth(),
+                        filled = false, onClick = { pendingAction = null })
+                }
+            }
+        }
+    }
     OpalCollapsibleSectionCard(
         title = stringResource(R.string.console_maintenance_title),
         subtitle = stringResource(R.string.console_maintenance_summary),
@@ -454,7 +412,7 @@ internal fun ConsoleSessionMaintenanceCard(
                     filled = false,
                     compact = true,
                     accent = OpalPalette.AccentAmber,
-                    onClick = { BridgeClient.closeAllWindowsAsync(removeTasks = true) },
+                    onClick = { pendingAction = R.string.dash_hero_close_all_windows },
                     modifier = Modifier.weight(1f),
                 )
                 OpalButton(
@@ -462,7 +420,7 @@ internal fun ConsoleSessionMaintenanceCard(
                     filled = false,
                     compact = true,
                     accent = OpalPalette.AccentDanger,
-                    onClick = onStopEngine,
+                    onClick = { pendingAction = R.string.settings_stop_engine },
                     modifier = Modifier.weight(1f),
                 )
             }

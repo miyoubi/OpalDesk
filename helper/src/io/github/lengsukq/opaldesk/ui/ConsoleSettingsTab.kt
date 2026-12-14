@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.ui
 
 import android.widget.Toast
+import io.github.lengsukq.opaldesk.ui.ConsoleSettingsPage as Page
+import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys as Keys
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,7 +55,8 @@ fun ConsoleEngineSettingsTab(
     onOpenFeatureGuide: () -> Unit = {},
     onOpenFaq: () -> Unit = {},
     onStopEngine: () -> Unit,
-    navController: ConsoleNavigationController? = null,
+    navController: ConsoleNavigationController,
+    onSearch: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val autoEnterDex by AppPrefs.autoEnterDexFlow.collectAsState()
@@ -74,7 +77,8 @@ fun ConsoleEngineSettingsTab(
     val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
     val languagePref by AppPrefs.languagePrefFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
-    val currentVersion = remember(ctx) { AppUpdateManager.getCurrentVersionName(ctx) }
+    val currentVersion = remember(ctx) { AppUpdateManager.getInstalledVersion(ctx) }
+    var updateChannel by remember(ctx) { androidx.compose.runtime.mutableStateOf(AppUpdateManager.getUpdateChannel(ctx)) }
     var permRefreshTick by remember { mutableIntStateOf(0) }
 
     val callPermLauncher = rememberLauncherForActivityResult(
@@ -122,331 +126,401 @@ fun ConsoleEngineSettingsTab(
     val effectiveCameraEnabled = canUseRootCamera && remoteCameraEnabled
     val splitAudioOn = audioRouteMode == BridgeProtocol.AudioRoute.SPLIT_BY_APP
 
+    val languageOptions = listOf(OpalLocalePolicy.LANG_SYSTEM, OpalLocalePolicy.LANG_ZH_CN, OpalLocalePolicy.LANG_EN)
+    val languageNames = listOf(
+        stringResource(R.string.lang_option_system),
+        stringResource(R.string.lang_option_zh_cn),
+        stringResource(R.string.lang_option_en),
+    )
+    val selectedLanguage = languageOptions.indexOf(OpalLocalePolicy.normalizeLanguagePref(languagePref)).coerceAtLeast(0)
+    val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(languagePref)
+    fun text(cn: String, en: String) = if (zh) cn else en
+    fun open(page: Page) = navController.openSettingsLink(2, page.sections.first())
+    val fps = if (status.connected) status.targetFps else profileState.workingConfig.targetFps
+    val dpiScale = if (status.connected) status.windowDpiScalePct else profileState.workingConfig.windowDpiScalePct
+    val refreshLabel = if (fps > 0) "$fps Hz" else stringResource(R.string.display_fps_auto)
+    val page = navController.settingsPage
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ConsoleSectionTitle(stringResource(R.string.console_group_engine))
-        DashboardBentoTile(
-            title = stringResource(if (status.connected) R.string.settings_reactivate_title else R.string.settings_activate_title),
-            subtitle = if (status.connected) {
-                stringResource(R.string.settings_engine_sub_on, status.daemonUid, status.activeVdCount, status.maxVdCount)
-            } else {
-                stringResource(R.string.settings_engine_sub_off)
-            },
-            badgeText = stringResource(if (status.connected) R.string.common_running else R.string.common_not_activated),
-            accent = if (status.connected) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
-            active = status.connected,
-            iconKind = 0,
-            onClick = onOpenActivation,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (inputBlocked) {
-            TouchInputTroubleshootingTipCard(
-                ctx = ctx,
-                inputBlocked = true,
-            )
-        }
-
-        ConsoleSectionTitle(stringResource(R.string.console_group_desktop))
-        OpalCollapsibleSectionCard(
-            title = stringResource(R.string.settings_startup_title),
-            sectionKey = ConsoleSectionKeys.STARTUP_APPS,
-            controller = navController,
-            subtitle = stringResource(R.string.console_startup_summary),
-        ) {
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_auto_dex_title),
-                subtitle = stringResource(R.string.settings_auto_dex_sub),
-                checked = autoEnterDex,
-                onCheckedChange = { enabled -> AppPrefs.setAutoEnterDexEnabled(ctx, enabled) },
-            )
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_sort_usage_title),
-                subtitle = stringResource(R.string.settings_sort_usage_sub),
-                checked = sortByUsage,
-                onCheckedChange = { enabled -> AppPrefs.setSortAppsByUsage(ctx, enabled) },
-            )
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_guide_icon_title),
-                subtitle = stringResource(R.string.settings_guide_icon_sub),
-                checked = showDesktopGuideIcon,
-                onCheckedChange = { enabled -> AppPrefs.setDesktopGuideIconVisible(ctx, enabled) },
-            )
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_dex_settings_icon_title),
-                subtitle = stringResource(R.string.settings_dex_settings_icon_sub),
-                checked = showDesktopDexSettingsIcon,
-                onCheckedChange = { enabled -> AppPrefs.setDesktopDexSettingsIconVisible(ctx, enabled) },
-            )
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_swap_win_btns_title),
-                subtitle = stringResource(R.string.settings_swap_win_btns_sub),
-                checked = swapWindowHeaderButtons,
-                onCheckedChange = { enabled -> AppPrefs.setSwapWindowHeaderButtons(ctx, enabled) },
-            )
-        }
-        val activeSlot = profileState.activeSavedSlot
-        val slotSummary = if (profileState.hasUnsavedChanges) {
-            stringResource(R.string.settings_slot_unsaved, profileState.activeSlotId + 1)
-        } else {
-            stringResource(R.string.settings_slot_named, profileState.activeSlotId + 1, activeSlot.name.take(6))
-        }
-        OpalCollapsibleSectionCard(
-            title = stringResource(R.string.settings_slots_title),
-            subtitle = stringResource(R.string.settings_slots_sub),
-            sectionKey = ConsoleSectionKeys.SLOTS_AUTO_LAYOUT,
-            controller = navController,
-            summaryText = slotSummary,
-            summaryAccent = if (profileState.hasUnsavedChanges) OpalPalette.AccentAmber else OpalPalette.AccentBlue,
-            defaultExpanded = false,
-        ) {
-            ConsoleSlotsAndLayoutContent(status = status, scene = scene)
-        }
-        val languageOptions = listOf(OpalLocalePolicy.LANG_SYSTEM, OpalLocalePolicy.LANG_ZH_CN, OpalLocalePolicy.LANG_EN)
-        val languageNames = listOf(
-            stringResource(R.string.lang_option_system),
-            stringResource(R.string.lang_option_zh_cn),
-            stringResource(R.string.lang_option_en),
-        )
-        val selectedLanguage = languageOptions.indexOf(OpalLocalePolicy.normalizeLanguagePref(languagePref)).coerceAtLeast(0)
-        OpalCollapsibleSectionCard(
-            title = stringResource(R.string.lang_section_title),
-            sectionKey = ConsoleSectionKeys.LANGUAGE,
-            controller = navController,
-            summaryText = languageNames[selectedLanguage],
-        ) {
-            OpalSegmentedRow(
-                options = languageNames,
-                selectedIndex = selectedLanguage,
-                onSelect = { index ->
-                    val chosen = languageOptions.getOrElse(index) { OpalLocalePolicy.LANG_SYSTEM }
-                    if (chosen != OpalLocalePolicy.normalizeLanguagePref(languagePref)) {
-                        OpalLocalePolicy.applyRuntimeLocale(ctx, chosen)
-                    }
-                },
-            )
-        }
-
-        ConsoleSectionTitle(stringResource(R.string.console_group_connectivity))
-        ConsoleNotificationAndCompanionCard(
-            notifAccessGranted = notifAccessGranted,
-            callControlEnabled = callControlEnabled,
-            bleNearbyEnabled = bleNearbyEnabled,
-            bleRuntime = bleRuntime,
-            permRefreshTick = permRefreshTick,
-            navController = navController,
-            onRequestCallPermissions = { callPermLauncher.launch(it) },
-            onRequestBlePermissions = { blePermLauncher.launch(it) },
-            onBumpPermTick = { permRefreshTick++ },
-        )
-        ConsoleAudioMediaCard(
-            audioRouteMode = audioRouteMode,
-            splitAudioOn = splitAudioOn,
-            forcePhoneSpeaker = forcePhoneSpeaker,
-            remoteMicEnabled = remoteMicEnabled,
-            remoteCameraEnabled = remoteCameraEnabled,
-            canUseRootCamera = canUseRootCamera,
-            effectiveCameraEnabled = effectiveCameraEnabled,
-            navController = navController,
-        )
-        OpalCollapsibleSectionCard(
-            title = stringResource(R.string.settings_usb_beta_title),
-            subtitle = stringResource(R.string.settings_usb_beta_sub),
-            sectionKey = ConsoleSectionKeys.USB_TETHER_BETA,
-            controller = navController,
-            summaryText = stringResource(if (usbTetherEnabled) R.string.settings_usb_beta_on else R.string.common_disabled),
-            summaryAccent = if (usbTetherEnabled) OpalPalette.AccentCyan else OpalPalette.TextMuted,
-            defaultExpanded = false,
-        ) {
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_usb_beta_switch_title),
-                subtitle = stringResource(R.string.settings_usb_beta_switch_sub),
-                checked = usbTetherEnabled,
-                onCheckedChange = { enabled ->
-                    AppPrefs.setUsbTetherCastEnabled(ctx, enabled)
-                    if (enabled) {
-                        UsbTetherPeerDetector.start(ctx)
-                        Thread({ BridgeClient.refreshRemoteStatus() }, "OpalUsbPrefRefresh").start()
-                    } else {
-                        UsbTetherPeerDetector.stop()
-                        if (BridgeClient.remoteStatusFlow.value.isUsbTetherOnlyMode) {
-                            BridgeClient.setWifiStreamEnabledAsync(false, 19878, BridgeProtocol.TlsBindScope.ALL)
-                        }
-                    }
-                },
-            )
-        }
-
-        ConsoleSectionTitle(stringResource(R.string.console_group_support))
-        MacGlassSectionCard(contentPadding = PaddingValues(15.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().consoleSearchAnchor(navController, ConsoleSectionKeys.APP_UPDATE_GUIDE),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    OpalText(text = stringResource(R.string.settings_update_guide_title), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    OpalText(
-                        text = stringResource(R.string.settings_current_ver_sub, currentVersion),
-                        fontSize = 11.5.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                }
-                when (val st = updateState) {
-                    is AppUpdateManager.UpdateState.UpdateAvailable ->
-                        OpalStatusBadge(label = stringResource(R.string.settings_badge_new_ver, st.release.tagName), color = OpalPalette.AccentBlue)
-                    is AppUpdateManager.UpdateState.ReadyToInstall ->
-                        OpalStatusBadge(label = stringResource(R.string.settings_badge_ready_install, st.release.tagName), color = OpalPalette.AccentEmerald)
-                    is AppUpdateManager.UpdateState.Downloading -> {
-                        val pct = if (st.totalBytes > 0L) ((st.downloadedBytes * 100L) / st.totalBytes).toInt() else 0
-                        OpalStatusBadge(label = stringResource(R.string.settings_badge_downloading_pct, pct), color = OpalPalette.AccentBlue)
-                    }
-                    is AppUpdateManager.UpdateState.UpToDate ->
-                        OpalStatusBadge(label = stringResource(R.string.settings_badge_up_to_date), color = OpalPalette.AccentEmerald)
-                    is AppUpdateManager.UpdateState.Checking ->
-                        OpalStatusBadge(label = stringResource(R.string.settings_badge_checking), color = OpalPalette.AccentCyan)
-                    else -> {}
-                }
+        if (page == null) {
+            MacGlassSectionCard(contentPadding = PaddingValues(5.dp)) {
+                SettingsLink(ChromeGlyph.SEARCH, text("搜索设置", "Search settings"), onClick = onSearch)
             }
-
-            if (updateState is AppUpdateManager.UpdateState.Error) {
-                Spacer(Modifier.height(7.dp))
-                OpalText(
-                    text = (updateState as AppUpdateManager.UpdateState.Error).message,
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.AccentDanger,
+            ConsoleSectionTitle(stringResource(R.string.console_group_engine))
+            DashboardBentoTile(
+                title = stringResource(if (status.connected) R.string.settings_reactivate_title else R.string.settings_activate_title),
+                subtitle = if (status.connected) {
+                    stringResource(R.string.settings_engine_sub_on, status.daemonUid, status.activeVdCount, status.maxVdCount)
+                } else {
+                    stringResource(R.string.settings_engine_sub_off)
+                },
+                badgeText = stringResource(if (status.connected) R.string.common_running else R.string.common_not_activated),
+                accent = if (status.connected) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
+                active = status.connected,
+                iconKind = 0,
+                onClick = onOpenActivation,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (inputBlocked) {
+                TouchInputTroubleshootingTipCard(
+                    ctx = ctx,
+                    inputBlocked = true,
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
-            OpalSwitchRow(
-                title = stringResource(R.string.settings_auto_update_title),
-                subtitle = stringResource(R.string.settings_auto_update_sub),
-                checked = autoCheckUpdate,
-                onCheckedChange = { enabled -> AppPrefs.setAutoCheckUpdate(ctx, enabled) },
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ConsoleSectionTitle(text("常用设置", "Essentials"))
+            MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
+                SettingsLink(ChromeGlyph.EXTERNAL_MONITOR, text("显示与画质", "Display & quality"),
+                    "$refreshLabel · DPI $dpiScale%") { navController.openSettingsLink(1, Keys.FPS_DPI) }
+                SettingsLink(ChromeGlyph.HOME_DESKTOP, Page.DESKTOP.title(zh),
+                    if (autoEnterDex) text("自动进入桌面", "Automatic desktop startup") else text("手动进入桌面", "Manual startup")) { open(Page.DESKTOP) }
+                SettingsLink(ChromeGlyph.KEYBOARD, text("输入与控制", "Input & controls"),
+                    text("快捷键、输入法", "Shortcuts and keyboard")) { navController.openSettingsLink(1, Keys.KEYBOARD_SHORTCUTS) }
+            }
+            ConsoleSectionTitle(stringResource(R.string.console_group_connectivity))
+            MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
+                SettingsLink(ChromeGlyph.WIFI, text("投屏与互联", "Casting & connections"),
+                    text("共享本机、连接设备", "Share or connect to a device")) { navController.openSettingsLink(0, Keys.INTERCONNECT) }
+                SettingsLink(ChromeGlyph.MIC, Page.MEDIA.title(zh),
+                    if (splitAudioOn) text("按应用分流", "Per-app routing") else text("声音、麦克风、相机", "Sound, microphone, camera")) { open(Page.MEDIA) }
+                SettingsLink(ChromeGlyph.NOTIFICATIONS, Page.COMPANION.title(zh),
+                    if (notifAccessGranted) text("已授权通知访问", "Notification access granted") else text("未授权通知访问", "Notification access off")) { open(Page.COMPANION) }
+                SettingsLink(ChromeGlyph.CONTROL_CENTER, Page.CONNECT.title(zh),
+                    if (usbTetherEnabled) text("已开启", "On") else text("已关闭", "Off")) { open(Page.CONNECT) }
+            }
+            ConsoleSectionTitle(text("个性化", "Personalization"))
+            MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
+                SettingsLink(ChromeGlyph.APPS_GRID, text("外观与壁纸", "Appearance & wallpaper")) { navController.openSettingsLink(1, Keys.APPEARANCE) }
+                SettingsLink(ChromeGlyph.ORIENTATION, Page.LANGUAGE.title(zh), languageNames[selectedLanguage]) { open(Page.LANGUAGE) }
+            }
+            ConsoleSectionTitle(text("系统", "System"))
+            MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
+                SettingsLink(ChromeGlyph.CONSOLE, Page.ADVANCED.title(zh)) { open(Page.ADVANCED) }
+                SettingsLink(ChromeGlyph.RELOAD, Page.MAINTENANCE.title(zh)) { open(Page.MAINTENANCE) }
+                SettingsLink(ChromeGlyph.HOME_HOUSE, Page.ABOUT.title(zh), currentVersion) { open(Page.ABOUT) }
+            }
+        }
+        if (page == Page.DESKTOP) {
+            OpalCollapsibleSectionCard(
+                title = stringResource(R.string.settings_startup_title),
+                sectionKey = Keys.STARTUP_APPS,
+                controller = navController,
+                subtitle = stringResource(R.string.console_startup_summary),
             ) {
-                val primaryLabel = when (val st = updateState) {
-                    is AppUpdateManager.UpdateState.Checking -> stringResource(R.string.settings_btn_checking)
-                    is AppUpdateManager.UpdateState.UpdateAvailable -> stringResource(R.string.settings_btn_update_to, st.release.tagName)
-                    is AppUpdateManager.UpdateState.Downloading -> stringResource(R.string.settings_btn_view_download)
-                    is AppUpdateManager.UpdateState.ReadyToInstall -> stringResource(R.string.settings_btn_install_ver, st.release.tagName)
-                    else -> stringResource(R.string.settings_btn_check_update)
-                }
-                val primaryAccent = when (updateState) {
-                    is AppUpdateManager.UpdateState.ReadyToInstall -> OpalPalette.AccentEmerald
-                    else -> OpalPalette.AccentBlue
-                }
-                OpalButton(
-                    label = primaryLabel,
-                    compact = true,
-                    filled = updateState is AppUpdateManager.UpdateState.UpdateAvailable ||
-                        updateState is AppUpdateManager.UpdateState.ReadyToInstall,
-                    enabled = updateState !is AppUpdateManager.UpdateState.Checking,
-                    accent = primaryAccent,
-                    onClick = {
-                        when (updateState) {
-                            is AppUpdateManager.UpdateState.UpdateAvailable,
-                            is AppUpdateManager.UpdateState.Downloading,
-                            is AppUpdateManager.UpdateState.ReadyToInstall,
-                            -> onOpenUpdateModal()
-                            else -> {
-                                AppUpdateManager.checkForUpdates(ctx, userInitiated = true)
-                                onOpenUpdateModal()
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_auto_dex_title),
+                    subtitle = stringResource(R.string.settings_auto_dex_sub),
+                    checked = autoEnterDex,
+                    onCheckedChange = { enabled -> AppPrefs.setAutoEnterDexEnabled(ctx, enabled) },
+                )
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_sort_usage_title),
+                    subtitle = stringResource(R.string.settings_sort_usage_sub),
+                    checked = sortByUsage,
+                    onCheckedChange = { enabled -> AppPrefs.setSortAppsByUsage(ctx, enabled) },
+                )
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_guide_icon_title),
+                    subtitle = stringResource(R.string.settings_guide_icon_sub),
+                    checked = showDesktopGuideIcon,
+                    onCheckedChange = { enabled -> AppPrefs.setDesktopGuideIconVisible(ctx, enabled) },
+                )
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_dex_settings_icon_title),
+                    subtitle = stringResource(R.string.settings_dex_settings_icon_sub),
+                    checked = showDesktopDexSettingsIcon,
+                    onCheckedChange = { enabled -> AppPrefs.setDesktopDexSettingsIconVisible(ctx, enabled) },
+                )
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_swap_win_btns_title),
+                    subtitle = stringResource(R.string.settings_swap_win_btns_sub),
+                    checked = swapWindowHeaderButtons,
+                    onCheckedChange = { enabled -> AppPrefs.setSwapWindowHeaderButtons(ctx, enabled) },
+                )
+            }
+            val activeSlot = profileState.activeSavedSlot
+            val slotSummary = if (profileState.hasUnsavedChanges) {
+                stringResource(R.string.settings_slot_unsaved, profileState.activeSlotId + 1)
+            } else {
+                stringResource(R.string.settings_slot_named, profileState.activeSlotId + 1, activeSlot.name.take(6))
+            }
+            OpalCollapsibleSectionCard(
+                title = stringResource(R.string.settings_slots_title),
+                subtitle = stringResource(R.string.settings_slots_sub),
+                sectionKey = Keys.SLOTS_AUTO_LAYOUT,
+                controller = navController,
+                summaryText = slotSummary,
+                summaryAccent = if (profileState.hasUnsavedChanges) OpalPalette.AccentAmber else OpalPalette.AccentBlue,
+                defaultExpanded = false,
+            ) {
+                ConsoleSlotsAndLayoutContent(status = status, scene = scene)
+            }
+        }
+        if (page == Page.LANGUAGE) {
+            OpalCollapsibleSectionCard(
+                title = stringResource(R.string.lang_section_title),
+                sectionKey = Keys.LANGUAGE,
+                controller = navController,
+                summaryText = languageNames[selectedLanguage],
+            ) {
+                OpalSegmentedRow(
+                    options = languageNames,
+                    selectedIndex = selectedLanguage,
+                    onSelect = { index ->
+                        val chosen = languageOptions.getOrElse(index) { OpalLocalePolicy.LANG_SYSTEM }
+                        if (chosen != OpalLocalePolicy.normalizeLanguagePref(languagePref)) {
+                            OpalLocalePolicy.applyRuntimeLocale(ctx, chosen)
+                        }
+                    },
+                )
+            }
+        }
+        if (page == Page.COMPANION) {
+            ConsoleNotificationAndCompanionCard(
+                notifAccessGranted = notifAccessGranted,
+                callControlEnabled = callControlEnabled,
+                bleNearbyEnabled = bleNearbyEnabled,
+                bleRuntime = bleRuntime,
+                permRefreshTick = permRefreshTick,
+                navController = navController,
+                onRequestCallPermissions = { callPermLauncher.launch(it) },
+                onRequestBlePermissions = { blePermLauncher.launch(it) },
+                onBumpPermTick = { permRefreshTick++ },
+            )
+        }
+        if (page == Page.MEDIA) {
+            ConsoleAudioMediaCard(
+                splitAudioOn = splitAudioOn,
+                forcePhoneSpeaker = forcePhoneSpeaker,
+                remoteMicEnabled = remoteMicEnabled,
+                effectiveCameraEnabled = effectiveCameraEnabled,
+                navController = navController,
+            )
+        }
+        if (page == Page.CONNECT) {
+            OpalCollapsibleSectionCard(
+                title = stringResource(R.string.settings_usb_beta_title),
+                subtitle = stringResource(R.string.settings_usb_beta_sub),
+                sectionKey = Keys.USB_TETHER_BETA,
+                controller = navController,
+                summaryText = stringResource(if (usbTetherEnabled) R.string.settings_usb_beta_on else R.string.common_disabled),
+                summaryAccent = if (usbTetherEnabled) OpalPalette.AccentCyan else OpalPalette.TextMuted,
+                defaultExpanded = false,
+            ) {
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_usb_beta_switch_title),
+                    subtitle = stringResource(R.string.settings_usb_beta_switch_sub),
+                    checked = usbTetherEnabled,
+                    onCheckedChange = { enabled ->
+                        AppPrefs.setUsbTetherCastEnabled(ctx, enabled)
+                        if (enabled) {
+                            UsbTetherPeerDetector.start(ctx)
+                            Thread({ BridgeClient.refreshRemoteStatus() }, "OpalUsbPrefRefresh").start()
+                        } else {
+                            UsbTetherPeerDetector.stop()
+                            if (BridgeClient.remoteStatusFlow.value.isUsbTetherOnlyMode) {
+                                BridgeClient.setWifiStreamEnabledAsync(false, 19878, BridgeProtocol.TlsBindScope.ALL)
                             }
                         }
                     },
-                    modifier = Modifier.weight(1.2f),
-                )
-                OpalButton(
-                    label = "Releases ↗",
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentCyan,
-                    onClick = {
-                        AppUpdateManager.openReleaseInBrowser(ctx, AppUpdateLogic.ALL_RELEASES_WEB_URL)
-                    },
-                    modifier = Modifier.weight(0.9f),
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.7.dp)
-                    .background(OpalPalette.DividerColor),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    OpalText(text = stringResource(R.string.settings_guide_row_title), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    OpalText(
-                        text = stringResource(R.string.settings_guide_row_sub),
-                        fontSize = 11.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                OpalButton(
-                    label = stringResource(R.string.settings_guide_open_btn),
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentBlue,
-                    onClick = onOpenFeatureGuide,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.7.dp)
-                    .background(OpalPalette.DividerColor),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    OpalText(text = stringResource(R.string.settings_faq_row_title), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    OpalText(
-                        text = stringResource(R.string.settings_faq_row_sub),
-                        fontSize = 11.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                OpalButton(
-                    label = stringResource(R.string.settings_faq_open_btn),
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentEmerald,
-                    onClick = onOpenFaq,
                 )
             }
         }
+        if (page == Page.ABOUT) {
+            MacGlassSectionCard(contentPadding = PaddingValues(15.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().consoleSearchAnchor(navController, Keys.APP_UPDATE_GUIDE),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        OpalText(text = stringResource(R.string.settings_update_guide_title), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                        OpalText(
+                            text = stringResource(R.string.settings_current_ver_sub, currentVersion),
+                            fontSize = 11.5.sp,
+                            color = OpalPalette.TextSecondary,
+                        )
+                    }
+                    when (val st = updateState) {
+                        is AppUpdateManager.UpdateState.UpdateAvailable ->
+                            OpalStatusBadge(label = stringResource(R.string.settings_badge_new_ver, st.release.tagName), color = OpalPalette.AccentBlue)
+                        is AppUpdateManager.UpdateState.ReadyToInstall ->
+                            OpalStatusBadge(label = stringResource(R.string.settings_badge_ready_install, st.release.tagName), color = OpalPalette.AccentEmerald)
+                        is AppUpdateManager.UpdateState.Downloading -> {
+                            val pct = if (st.totalBytes > 0L) ((st.downloadedBytes * 100L) / st.totalBytes).toInt() else 0
+                            OpalStatusBadge(label = stringResource(R.string.settings_badge_downloading_pct, pct), color = OpalPalette.AccentBlue)
+                        }
+                        is AppUpdateManager.UpdateState.UpToDate ->
+                            OpalStatusBadge(label = stringResource(R.string.settings_badge_up_to_date), color = OpalPalette.AccentEmerald)
+                        is AppUpdateManager.UpdateState.Checking ->
+                            OpalStatusBadge(label = stringResource(R.string.settings_badge_checking), color = OpalPalette.AccentCyan)
+                        else -> {}
+                    }
+                }
 
-        ConsoleSectionTitle(stringResource(R.string.console_group_tools))
-        Box(Modifier.fillMaxWidth().consoleSearchAnchor(navController, ConsoleSectionKeys.AUTOMATION)) {
-            AutomationMcpCard(daemonConnected = status.connected)
+                if (updateState is AppUpdateManager.UpdateState.Error) {
+                    Spacer(Modifier.height(7.dp))
+                    OpalText(
+                        text = (updateState as AppUpdateManager.UpdateState.Error).message,
+                        fontSize = 11.5.sp,
+                        color = OpalPalette.AccentDanger,
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
+                OpalSwitchRow(
+                    title = stringResource(R.string.settings_auto_update_title),
+                    subtitle = stringResource(R.string.settings_auto_update_sub),
+                    checked = autoCheckUpdate,
+                    onCheckedChange = { enabled -> AppPrefs.setAutoCheckUpdate(ctx, enabled) },
+                )
+
+                Spacer(Modifier.height(8.dp))
+                OpalText(text = stringResource(R.string.settings_update_channel), fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppUpdateLogic.UpdateChannel.entries.forEach { channel ->
+                        OpalButton(
+                            label = stringResource(if (channel == AppUpdateLogic.UpdateChannel.STABLE) R.string.settings_update_stable else R.string.settings_update_beta),
+                            compact = true,
+                            filled = updateChannel == channel,
+                            enabled = updateState !is AppUpdateManager.UpdateState.Checking && updateState !is AppUpdateManager.UpdateState.Downloading,
+                            onClick = {
+                                if (updateChannel != channel && AppUpdateManager.switchUpdateChannel(ctx, channel)) updateChannel = channel
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                OpalText(text = stringResource(if (updateChannel == AppUpdateLogic.UpdateChannel.STABLE) R.string.settings_update_stable_hint else R.string.settings_update_beta_hint),
+                    fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val primaryLabel = when (val st = updateState) {
+                        is AppUpdateManager.UpdateState.Checking -> stringResource(R.string.settings_btn_checking)
+                        is AppUpdateManager.UpdateState.UpdateAvailable -> stringResource(R.string.settings_btn_update_to, st.release.tagName)
+                        is AppUpdateManager.UpdateState.Downloading -> stringResource(R.string.settings_btn_view_download)
+                        is AppUpdateManager.UpdateState.ReadyToInstall -> stringResource(R.string.settings_btn_install_ver, st.release.tagName)
+                        else -> stringResource(R.string.settings_btn_check_update)
+                    }
+                    val primaryAccent = when (updateState) {
+                        is AppUpdateManager.UpdateState.ReadyToInstall -> OpalPalette.AccentEmerald
+                        else -> OpalPalette.AccentBlue
+                    }
+                    OpalButton(
+                        label = primaryLabel,
+                        compact = true,
+                        filled = updateState is AppUpdateManager.UpdateState.UpdateAvailable ||
+                            updateState is AppUpdateManager.UpdateState.ReadyToInstall,
+                        enabled = updateState !is AppUpdateManager.UpdateState.Checking,
+                        accent = primaryAccent,
+                        onClick = {
+                            when (updateState) {
+                                is AppUpdateManager.UpdateState.UpdateAvailable,
+                                is AppUpdateManager.UpdateState.Downloading,
+                                is AppUpdateManager.UpdateState.ReadyToInstall,
+                                -> onOpenUpdateModal()
+                                else -> {
+                                    AppUpdateManager.checkForUpdates(ctx, userInitiated = true)
+                                    onOpenUpdateModal()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    OpalButton(
+                        label = "Releases ↗",
+                        compact = true,
+                        filled = false,
+                        accent = OpalPalette.AccentCyan,
+                        onClick = {
+                            AppUpdateManager.openReleaseInBrowser(ctx, updateChannel.releasesUrl)
+                        },
+                        modifier = Modifier.weight(0.9f),
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.7.dp)
+                        .background(OpalPalette.DividerColor),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        OpalText(text = stringResource(R.string.settings_guide_row_title), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        OpalText(
+                            text = stringResource(R.string.settings_guide_row_sub),
+                            fontSize = 11.sp,
+                            color = OpalPalette.TextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    OpalButton(
+                        label = stringResource(R.string.settings_guide_open_btn),
+                        compact = true,
+                        filled = false,
+                        accent = OpalPalette.AccentBlue,
+                        onClick = onOpenFeatureGuide,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.7.dp)
+                        .background(OpalPalette.DividerColor),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        OpalText(text = stringResource(R.string.settings_faq_row_title), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        OpalText(
+                            text = stringResource(R.string.settings_faq_row_sub),
+                            fontSize = 11.sp,
+                            color = OpalPalette.TextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    OpalButton(
+                        label = stringResource(R.string.settings_faq_open_btn),
+                        compact = true,
+                        filled = false,
+                        accent = OpalPalette.AccentEmerald,
+                        onClick = onOpenFaq,
+                    )
+                }
+            }
         }
-        val effectiveQuota = status.maxVdCount.takeIf { it > 0 } ?: profileState.workingConfig.maxVdCount
-        ConsoleEngineLowLevelCard(
-            status = status,
-            effectiveQuota = effectiveQuota,
-            inputBlocked = inputBlocked,
-            navController = navController,
-        )
-        ConsoleSessionMaintenanceCard(status = status, navController = navController, onStopEngine = onStopEngine)
+        if (page == Page.ADVANCED) {
+            Box(Modifier.fillMaxWidth().consoleSearchAnchor(navController, Keys.AUTOMATION)) {
+                AutomationMcpCard(daemonConnected = status.connected)
+            }
+            val effectiveQuota = status.maxVdCount.takeIf { it > 0 } ?: profileState.workingConfig.maxVdCount
+            ConsoleEngineLowLevelCard(
+                status = status,
+                effectiveQuota = effectiveQuota,
+                inputBlocked = inputBlocked,
+                navController = navController,
+            )
+        }
+        if (page == Page.MAINTENANCE) {
+            SettingsLink(ChromeGlyph.CONSOLE, text("诊断日志", "Diagnostic logs")) {
+                navController.openSettingsLink(3, Keys.DIAGNOSTICS_LOGS)
+            }
+            ConsoleSessionMaintenanceCard(status = status, navController = navController, onStopEngine = onStopEngine)
+        }
     }
 }

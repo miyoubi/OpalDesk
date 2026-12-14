@@ -65,6 +65,7 @@ import io.github.lengsukq.opaldesk.ui.HostConsoleBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalConsoleBottomBar
 import io.github.lengsukq.opaldesk.ui.OpalConsoleHeader
 import io.github.lengsukq.opaldesk.ui.OpalFaqModal
+import io.github.lengsukq.opaldesk.ui.withSettingsDestination
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightOverlay
 import io.github.lengsukq.opaldesk.ui.OpalText
@@ -170,7 +171,7 @@ internal fun OpalConsoleScreen(
             if (!pendingFocusSectionKey.isNullOrBlank()) {
                 navController.jumpToSection(targetTab, pendingFocusSectionKey)
             } else if (pendingFocusTab in 0..4) {
-                navController.selectedTab = pendingFocusTab
+                if (pendingFocusTab == 2) navController.settingsHome() else navController.selectedTab = pendingFocusTab
             }
         }
     }
@@ -227,6 +228,23 @@ internal fun OpalConsoleScreen(
     val bottomContentPadding = with(LocalDensity.current) {
         if (bottomBarHeightPx == 0) 112.dp else bottomBarHeightPx.toDp() + 12.dp
     }
+    val tabScroll = List(5) { rememberScrollState() }
+    val searchState = androidx.compose.foundation.text.input.rememberTextFieldState()
+    val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var returnToSearch by remember(pendingFocusPulse) { mutableStateOf(false) }
+    val inSettingsDetail = selectedTab == 2 && navController.settingsPage != null
+    val canGoBack = inSettingsDetail || navController.returnToSettings || returnToSearch
+    fun navigateUp() {
+        if (returnToSearch) {
+            returnToSearch = false
+            onSetShowSpotlight(true)
+        } else navController.settingsHome()
+    }
+    androidx.activity.compose.BackHandler(
+        enabled = canGoBack && !showSpotlight && !showActivationModal && !showUpdateModal &&
+            !showGuideModal && !showFaqModal && !showExitConfirmModal && pendingPairing == null && floatingPickerTarget == null,
+        onBack = ::navigateUp,
+    )
     HostConsoleBackdrop(wallpaperPreset = wallpaperPreset) {
         ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -235,8 +253,8 @@ internal fun OpalConsoleScreen(
                     .statusBarsPadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-            key(selectedTab) {
-                val scrollState = rememberScrollState()
+            key(selectedTab, navController.settingsPage) {
+                val scrollState = if (inSettingsDetail) rememberScrollState() else tabScroll[selectedTab]
                 Column(
                     modifier = Modifier
                         .widthIn(max = 800.dp)
@@ -266,6 +284,16 @@ internal fun OpalConsoleScreen(
                         },
                     )
 
+                    if (canGoBack) {
+                        val zh = ctx.resources.configuration.locales[0].language == "zh"
+                        io.github.lengsukq.opaldesk.ui.SettingsLink(
+                            io.github.lengsukq.opaldesk.ui.ChromeGlyph.BACK,
+                            if (returnToSearch) { if (zh) "返回搜索结果" else "Back to results" }
+                            else if (zh) "返回设置" else "Back to settings",
+                            navController.settingsPage?.takeIf { inSettingsDetail }?.title(zh).orEmpty(),
+                            ::navigateUp,
+                        )
+                    }
                     when (selectedTab) {
                         0 -> ConsoleDashboardTab(
                             currentVersion = currentVersion,
@@ -325,6 +353,11 @@ internal fun OpalConsoleScreen(
                             navController = navController,
                         )
                         2 -> ConsoleEngineSettingsTab(
+                            onSearch = {
+                                onDisarmAutoEnterDex()
+                                spotlightController.resetSelection()
+                                onSetShowSpotlight(true)
+                            },
                             status = status,
                             scene = scene,
                             onOpenActivation = {
@@ -368,7 +401,9 @@ internal fun OpalConsoleScreen(
                 selectedTab = selectedTab,
                 onSelectTab = {
                     onDisarmAutoEnterDex()
-                    navController.selectedTab = it
+                    returnToSearch = false
+                    navController.returnToSettings = false
+                    if (it == 2) navController.settingsHome() else navController.selectedTab = it
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomBarHeightPx = it.height },
             )
@@ -380,6 +415,7 @@ internal fun OpalConsoleScreen(
                 onRequestLocalNetworkPerm = onRequestLocalNetworkPerm,
                 onDismiss = { showActivationModal = false },
                 onActivated = { showActivationModal = false },
+                onOpenFaq = { showFaqModal = true },
             )
         }
 
@@ -437,6 +473,8 @@ internal fun OpalConsoleScreen(
         if (showFaqModal) {
             OpalFaqModal(
                 onDismiss = { showFaqModal = false },
+                initialCategory = if (!status.connected) io.github.lengsukq.opaldesk.guide.OpalFaqCategory.DISPLAY_ACTIVATION
+                    else io.github.lengsukq.opaldesk.guide.OpalFaqCategory.ALL,
             )
         }
 
@@ -532,8 +570,13 @@ internal fun OpalConsoleScreen(
                 currentVersion = currentVersion,
                 availableReleaseTag = availableReleaseTag,
             )
-            val spotlightItems = remember(spotlightState) { ConsoleSearchCatalog.buildItems(spotlightState) }
+            val zh = ctx.resources.configuration.locales[0].language == "zh"
+            val spotlightItems = remember(spotlightState, zh) {
+                ConsoleSearchCatalog.buildItems(spotlightState).map { it.withSettingsDestination(zh) }
+            }
             OpalSpotlightOverlay(
+                searchState = searchState,
+                listState = searchList,
                 items = spotlightItems,
                 recentIds = spotlightRecents,
                 placeholder = stringResource(R.string.spotlight_console_placeholder),
@@ -546,6 +589,7 @@ internal fun OpalConsoleScreen(
                     if (chosen.category == SpotlightCategory.CONSOLE_SECTION &&
                         chosen.tabIndex != null && !chosen.sectionKey.isNullOrBlank()
                     ) {
+                        returnToSearch = true
                         navController.jumpToSection(chosen.tabIndex, chosen.sectionKey)
                     } else {
                         when (chosen.id) {

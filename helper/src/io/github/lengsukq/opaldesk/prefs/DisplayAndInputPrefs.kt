@@ -431,27 +431,26 @@ internal object DisplayAndInputPrefs {
     }
 
     fun getExternalUiScale(ctx: Context?): Float {
-        AppPrefs.hydrateFlows(ctx)
-        return DesktopScalePolicy.sanitize(AppPrefs.sharedPrefs(ctx)?.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f) ?: 1.25f, external = true)
+        ProfileConfigStore.hydrate(ctx)
+        return _externalUiScaleFlow.value
     }
 
     fun setExternalUiScale(ctx: Context?, scale: Float) {
-        val clamped = DesktopScalePolicy.sanitize(scale, external = true)
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putFloat(KEY_EXTERNAL_UI_SCALE, clamped)?.apply()
-        _externalUiScaleFlow.value = clamped
+        ProfileConfigStore.persistSlotDisplayPreferences(ctx) { it.copy(desktopUiScale = scale) }
     }
 
     fun getTrackpadSensitivity(ctx: Context?): Float {
-        AppPrefs.hydrateFlows(ctx)
-        return (AppPrefs.sharedPrefs(ctx)?.getFloat(KEY_TRACKPAD_SENSITIVITY, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
-            ?: AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
-            .coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY)
+        ProfileConfigStore.hydrate(ctx)
+        return _trackpadSensitivityFlow.value
     }
 
     fun setTrackpadSensitivity(ctx: Context?, sensitivity: Float) {
-        val clamped = sensitivity.takeIf { it.isFinite() }?.coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY) ?: AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putFloat(KEY_TRACKPAD_SENSITIVITY, clamped)?.apply()
-        _trackpadSensitivityFlow.value = clamped
+        ProfileConfigStore.persistSlotDisplayPreferences(ctx) { it.copy(trackpadSensitivity = sensitivity) }
+    }
+
+    internal fun applySlotDisplayPreferences(prefs: SlotDisplayPreferences) {
+        _externalUiScaleFlow.value = prefs.desktopUiScale
+        _trackpadSensitivityFlow.value = prefs.trackpadSensitivity
     }
 
     fun getMouseTarget(ctx: Context?): Int {

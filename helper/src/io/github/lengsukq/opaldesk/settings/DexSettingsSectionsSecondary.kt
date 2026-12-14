@@ -37,87 +37,24 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
-import io.github.lengsukq.opaldesk.ui.HostAudioPreferenceSelector
+import io.github.lengsukq.opaldesk.ui.MediaSettingsControls
 import io.github.lengsukq.opaldesk.ui.OpalText
 import java.util.Locale
 
 @Composable
-internal fun DexAudioSettingsSection(
-    bridge: BridgeClient,
-    isZh: Boolean,
-) {
+internal fun DexAudioSettingsSection(isZh: Boolean) {
     val ctx = LocalContext.current
-    val status by bridge.statusFlow.collectAsState()
-    val forcePhoneSpeaker by AppPrefs.forcePhoneSpeakerFlow.collectAsState()
-    val audioRouteMode by AppPrefs.audioRouteModeFlow.collectAsState()
-    val remoteMicEnabled by AppPrefs.remoteMicEnabledFlow.collectAsState()
-    val remoteCameraEnabled by AppPrefs.remoteCameraEnabledFlow.collectAsState()
     val notifAccessGranted by OpalNotificationStore.accessGrantedFlow.collectAsState()
 
+    val status by BridgeClient.statusFlow.collectAsState()
     val canUseRootCamera = status.connected && status.rootEnhanced
-    val effectiveCamera = canUseRootCamera && remoteCameraEnabled
     val hideExternalNavBar by AppPrefs.externalNavBarHiddenFlow.collectAsState()
 
-    // 1. Audio Output & Cast Mute Routing
     DexSettingsGroupCard(
         settingId = SettingId.AUDIO_OUTPUT,
         title = SettingId.AUDIO_OUTPUT.title(isZh),
     ) {
-        HostAudioPreferenceSelector()
-        DexSettingsDivider()
-        OpalText(
-            modifier = Modifier.settingSearchHighlight(SettingId.AUDIO_ROUTE),
-            text = SettingId.AUDIO_ROUTE.title(isZh),
-            fontSize = 12.5.sp,
-            color = OpalPalette.TextSecondary,
-        )
-        OpalSegmentedRow(
-            options = if (isZh) listOf("投屏时本机静音", "按应用智能分流") else listOf("Mute Host on Cast", "Split by App"),
-            selectedIndex = audioRouteMode.coerceIn(
-                BridgeProtocol.AudioRoute.ALL_TO_DEX,
-                BridgeProtocol.AudioRoute.SPLIT_BY_APP,
-            ),
-            onSelect = { mode ->
-                bridge.setAudioRouteModeAsync(ctx, mode) {
-                    Toast.makeText(
-                        ctx,
-                        if (mode == BridgeProtocol.AudioRoute.ALL_TO_DEX) {
-                            if (isZh) "已切换为投屏时本机静音（全部传至接收端）" else "Host muted during cast (all audio to receiver)"
-                        } else {
-                            if (isZh) "已切换为按应用智能分流" else "Switched to per-app split audio"
-                        },
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            },
-        )
-        DexSettingsDivider()
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.MIC),
-            title = SettingId.MIC.title(isZh),
-            subtitle = "",
-            checked = remoteMicEnabled,
-            onCheckedChange = { enabled ->
-                bridge.setRemoteMediaConfigAsync(ctx, enabled, effectiveCamera)
-            },
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.CAMERA),
-            title = SettingId.CAMERA.title(isZh),
-            subtitle = if (canUseRootCamera) "" else (if (isZh) "需开启 Root 增强" else "Requires Root enhancement"),
-            checked = effectiveCamera,
-            onCheckedChange = { enabled ->
-                if (enabled && !canUseRootCamera) {
-                    Toast.makeText(
-                        ctx,
-                        if (isZh) "需要启用 Root 增强模式才能使用虚拟摄像头" else "Root enhancement required for virtual camera",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    return@OpalSwitchRow
-                }
-                bridge.setRemoteMediaConfigAsync(ctx, remoteMicEnabled, enabled)
-            },
-        )
+        MediaSettingsControls()
         OpalSwitchRow(
             title = stringResource(R.string.external_nav_bar_hide_title),
             subtitle = if (canUseRootCamera) "" else (if (isZh) "需开启 Root 增强" else "Requires Root enhancement"),
@@ -187,14 +124,7 @@ internal fun DexAudioSettingsSection(
             }
         }
     }
-    val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
-    DexSettingsGroupCard(settingId = SettingId.TOUCH_GESTURES, title = SettingId.TOUCH_GESTURES.title(isZh),
-        subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
-        OpalSwitchRow(modifier = Modifier.settingSearchHighlight(SettingId.MULTI_TOUCH), title = SettingId.MULTI_TOUCH.title(isZh),
-            subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
-            checked = desktopTheme.desktopGestures,
-            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
-    }
+
 }
 
 @Composable
@@ -301,6 +231,15 @@ internal fun DexInputImeSettingsSection(
                 )
             },
         )
+    }
+
+    val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
+    DexSettingsGroupCard(settingId = SettingId.TOUCH_GESTURES, title = SettingId.TOUCH_GESTURES.title(isZh),
+        subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
+        OpalSwitchRow(modifier = Modifier.settingSearchHighlight(SettingId.MULTI_TOUCH), title = SettingId.MULTI_TOUCH.title(isZh),
+            subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
+            checked = desktopTheme.desktopGestures,
+            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
     }
 
     // 2. Key Bindings, Pointer & Trackpad

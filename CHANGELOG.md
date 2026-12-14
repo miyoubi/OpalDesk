@@ -8,6 +8,17 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.40] - 2026-12-13
+
+- **Display profiles:** save desktop scale, supersampling, blackout preferences, audio bitrate and trackpad sensitivity per slot; restore them on slot selection and device matching, with migration of legacy settings.
+- **OpalCast Android:** refine the receiver home and use a themed vector-icon toolbar with accessible labels and grouped controls.
+- **Projection and plugins:** introduce independently versioned official CarPlay and ICCOA plugins, improve vehicle discovery and USB projection handling, and improve Moonlight discovery and plugin download routes.
+- **Desktop stability:** bound external display launch retries, preserve failed orientation and task-inset cleanup records, add primary-display configuration diagnostics, and reduce passive preview capture during group switching.
+- **Screen control:** fix idle simulated blackout and wake handling; improve input-device discovery, remove timed automatic wake, and keep a dismissible fallback when physical wake cannot be verified.
+- **Settings and guidance:** expose local settings from the remote trackpad, improve activation FAQ, update community links and download experience.
+
+See [v1.0.40 release notes](scripts/v1.0.40-notes.md). Update both ends and reactivate the daemon. Physical blackout, vehicle projection and device-specific display behavior still require real-device validation.
+
 ## [1.0.39] - 2026-12-12
 
 - **Desktop and windows:** add pinned per-app render resolutions, per-window performance HUD, instance layout persistence and safer session restoration; stabilize Dock ordering and recognize native Pogo-Pin touchpads.

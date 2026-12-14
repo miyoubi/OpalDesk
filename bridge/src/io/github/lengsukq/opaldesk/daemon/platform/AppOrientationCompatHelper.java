@@ -54,6 +54,7 @@ public final class AppOrientationCompatHelper {
     private final File backupFile;
     private final Object persistLock = new Object();
     private final Set<String> appliedPackages = ConcurrentHashMap.newKeySet();
+    private final Set<String> confirmedPackages = ConcurrentHashMap.newKeySet();
 
     public AppOrientationCompatHelper() {
         this((File) null);
@@ -87,34 +88,36 @@ public final class AppOrientationCompatHelper {
     }
 
     public static String[] buildApplyCommand(int sdkInt, String pkg) {
-        StringBuilder script = new StringBuilder();
+        StringBuilder script = new StringBuilder("status=0; ");
         // Preserve app requests so the compositor can handle them. The per-display
         // ignoreOrientationRequest remains enabled to protect other displays.
         script.append("am compat disable --no-kill ")
-                .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\"; ");
+                .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\" || status=1; ");
         script.append("am compat disable --no-kill ")
-                .append(CHANGE_IGNORE_REQUESTED_ORIENTATION).append(" \"$1\"; ");
+                .append(CHANGE_IGNORE_REQUESTED_ORIENTATION).append(" \"$1\" || status=1; ");
         script.append("am compat disable --no-kill ")
-                .append(CHANGE_OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT).append(" \"$1\"");
+                .append(CHANGE_OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT).append(" \"$1\" || status=1");
         if (sdkInt >= MIN_UNIVERSAL_RESIZABLE_SDK) {
             script.append("; am compat enable --no-kill ")
-                    .append(CHANGE_UNIVERSAL_RESIZABLE_BY_DEFAULT).append(" \"$1\"");
+                    .append(CHANGE_UNIVERSAL_RESIZABLE_BY_DEFAULT).append(" \"$1\" || status=1");
         }
+        script.append("; exit \"$status\"");
         return new String[]{"sh", "-c", script.toString(), "_", pkg};
     }
 
     public static String[] buildResetCommand(int sdkInt, String pkg) {
-        StringBuilder script = new StringBuilder();
+        StringBuilder script = new StringBuilder("status=0; ");
         script.append("am compat reset --no-kill ")
-                .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\"; ");
+                .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\" || status=1; ");
         script.append("am compat reset --no-kill ")
-                .append(CHANGE_IGNORE_REQUESTED_ORIENTATION).append(" \"$1\"; ");
+                .append(CHANGE_IGNORE_REQUESTED_ORIENTATION).append(" \"$1\" || status=1; ");
         script.append("am compat reset --no-kill ")
-                .append(CHANGE_OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT).append(" \"$1\"");
+                .append(CHANGE_OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT).append(" \"$1\" || status=1");
         if (sdkInt >= MIN_UNIVERSAL_RESIZABLE_SDK) {
             script.append("; am compat reset --no-kill ")
-                    .append(CHANGE_UNIVERSAL_RESIZABLE_BY_DEFAULT).append(" \"$1\"");
+                    .append(CHANGE_UNIVERSAL_RESIZABLE_BY_DEFAULT).append(" \"$1\" || status=1");
         }
+        script.append("; exit \"$status\"");
         return new String[]{"sh", "-c", script.toString(), "_", pkg};
     }
 
@@ -122,13 +125,15 @@ public final class AppOrientationCompatHelper {
      * Applies AOSP orientation compat overrides once per package per daemon session so portrait-
      * locked 1st/2nd-level pages fill fullscreen and landscape VirtualDisplays without pillarbox bars.
      */
-    public boolean ensureApplied(int sdkInt, String pkg) {
+    public synchronized boolean ensureApplied(int sdkInt, String pkg) {
         if (!shouldApplyForPackage(sdkInt, pkg)) return false;
-        if (!appliedPackages.add(pkg)) return true;
+        if (confirmedPackages.contains(pkg)) return true;
+        appliedPackages.add(pkg);
         // Write-ahead atomic persistence BEFORE mutating system PlatformCompat so a crash / kill -9
         // can cleanly reset every touched package on the next daemon startup.
         persistAppliedPackages();
-        boolean ok = executor.run(buildApplyCommand(sdkInt, pkg));
+        boolean ok = runSafely(buildApplyCommand(sdkInt, pkg));
+        if (ok) confirmedPackages.add(pkg);
         System.out.println("OPALDESK_APP_ORIENTATION_COMPAT pkg=" + pkg
                 + " sdk=" + sdkInt + " ok=" + ok);
         return ok;
@@ -138,18 +143,15 @@ public final class AppOrientationCompatHelper {
      * Resets any leftover packages persisted by a previously crashed daemon so user apps
      * never remain permanently stuck with forced orientation overrides on Display 0.
      */
-    public int recoverFromPreviousCrashIfNeeded(int sdkInt) {
+    public synchronized int recoverFromPreviousCrashIfNeeded(int sdkInt) {
         List<String> stale = loadBackupPackages();
         if (stale.isEmpty()) return 0;
         int resetCount = 0;
         if (sdkInt >= MIN_COMPAT_SDK) {
             for (String pkg : stale) {
                 if (!shouldApplyForPackage(sdkInt, pkg)) continue;
-                try {
-                    executor.run(buildResetCommand(sdkInt, pkg));
-                    resetCount++;
-                } catch (RuntimeException ignored) {
-                }
+                appliedPackages.add(pkg);
+                if (resetPackage(sdkInt, pkg)) resetCount++;
             }
         }
         syncBackupAfterMutation();
@@ -161,7 +163,7 @@ public final class AppOrientationCompatHelper {
      * Resets any previously applied packages that are no longer active across either local
      * compositor windows or remote standalone cast sessions.
      */
-    public int reconcileActivePackages(int sdkInt, Set<String> activePackages) {
+    public synchronized int reconcileActivePackages(int sdkInt, Set<String> activePackages) {
         if (appliedPackages.isEmpty()) return 0;
         List<String> stale = new ArrayList<>();
         for (String pkg : appliedPackages) {
@@ -172,16 +174,7 @@ public final class AppOrientationCompatHelper {
         if (stale.isEmpty()) return 0;
         int resetCount = 0;
         for (String pkg : stale) {
-            if (!appliedPackages.remove(pkg)) continue;
-            if (sdkInt >= MIN_COMPAT_SDK) {
-                try {
-                    executor.run(buildResetCommand(sdkInt, pkg));
-                    resetCount++;
-                } catch (RuntimeException ignored) {
-                }
-            } else {
-                resetCount++;
-            }
+            if (resetPackage(sdkInt, pkg)) resetCount++;
         }
         syncBackupAfterMutation();
         if (resetCount > 0) {
@@ -192,21 +185,33 @@ public final class AppOrientationCompatHelper {
     }
 
     /** Resets all compat overrides applied during this daemon session on clean shutdown. */
-    public void resetAllApplied(int sdkInt) {
+    public synchronized void resetAllApplied(int sdkInt) {
         if (sdkInt < MIN_COMPAT_SDK || appliedPackages.isEmpty()) {
             appliedPackages.clear();
+            confirmedPackages.clear();
             deleteBackupQuietly();
             return;
         }
         List<String> snapshot = new ArrayList<>(appliedPackages);
-        appliedPackages.clear();
         for (String pkg : snapshot) {
-            try {
-                executor.run(buildResetCommand(sdkInt, pkg));
-            } catch (RuntimeException ignored) {
-            }
+            resetPackage(sdkInt, pkg);
         }
-        deleteBackupQuietly();
+        syncBackupAfterMutation();
+    }
+
+    private boolean resetPackage(int sdkInt, String pkg) {
+        confirmedPackages.remove(pkg);
+        if (sdkInt >= MIN_COMPAT_SDK && !runSafely(buildResetCommand(sdkInt, pkg))) {
+            System.err.println("OPALDESK_APP_ORIENTATION_COMPAT_RESET_PENDING pkg=" + pkg);
+            return false;
+        }
+        appliedPackages.remove(pkg);
+        return true;
+    }
+
+    private boolean runSafely(String[] argv) {
+        try { return executor.run(argv); }
+        catch (RuntimeException failure) { return false; }
     }
 
     private void persistAppliedPackages() {

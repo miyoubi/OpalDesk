@@ -69,6 +69,8 @@ internal fun WorkspaceControlCenterHost(
     val themeMode by AppPrefs.themeModeFlow.collectAsState()
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val externalUiScale by AppPrefs.externalUiScaleFlow.collectAsState()
+    val activeProfileState by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
+    val activeProfile = activeProfileState.workingConfig
     val mouseTargetMode by AppPrefs.mouseTargetFlow.collectAsState()
     val rescueSession by io.github.lengsukq.opaldesk.external.ExternalInputRescue.session.collectAsState()
     val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
@@ -95,10 +97,10 @@ internal fun WorkspaceControlCenterHost(
         canvasH = canvasH,
         displaySummary = displaySummary,
         inputBackendLabel = status.injectBackendLabel,
-        targetFps = status.targetFps,
+        targetFps = activeProfile.targetFps,
         actualRefreshHz = actualRefreshHz,
         maxSupportedRefreshHz = maxSupportedRefreshHz,
-        windowSupersampleMode = status.windowSupersampleMode,
+        windowSupersampleMode = activeProfile.displayPreferences.windowSupersampleMode ?: status.windowSupersampleMode,
         isRemoteCast = remote.connected,
         externalUiScale = externalUiScale,
         themeMode = themeMode,
@@ -182,10 +184,10 @@ internal fun WorkspaceControlCenterHost(
             AppPrefs.setAutoShowPhoneTrackpadEnabled(ctx, enabled)
         },
         onSelectTargetFps = { fps ->
-            BridgeClient.updateDisplayPrefsAsync(fps, status.windowDpiScalePct, status.windowSupersampleMode)
+            BridgeClient.updateDisplayPrefsAsync(fps, activeProfile.windowDpiScalePct)
         },
         onSelectWindowSupersample = { mode ->
-            BridgeClient.updateDisplayPrefsAsync(status.targetFps, status.windowDpiScalePct, mode)
+            BridgeClient.updateDisplayPrefsAsync(activeProfile.targetFps, activeProfile.windowDpiScalePct, mode)
         },
         onSelectUiScale = { scale ->
             AppPrefs.setExternalUiScale(ctx, scale)

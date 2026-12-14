@@ -551,12 +551,17 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
     DexSettingsGroupCard(
         settingId = SettingId.DISPLAY,
         title = SettingId.DISPLAY.title(isZh),
+        subtitle = when {
+            !status.connected -> if (isZh) "引擎未连接，帧率和窗口缩放将保存在本机。" else "Engine offline. Frame rate and window scale are saved locally."
+            isZh -> "当前槽位 ${activeSlot.id + 1} · ${activeSlot.name} · 窗口缩放 $curDpiPct%"
+            else -> "Slot ${activeSlot.id + 1} · ${activeSlot.name} · Window scale $curDpiPct%"
+        },
     ) {
         OpalText(text = SettingId.FPS.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.FPS), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val fpsValues = listOf(0, 60, 90, 120)
+        val fpsValues = io.github.lengsukq.opaldesk.ui.displayFrameRates
         val fpsIdx = fpsValues.indexOf(curFps).let { if (it >= 0) it else 0 }
         OpalSegmentedRow(
-            options = listOf(if (isZh) "自动" else "Auto", "60Hz", "90Hz", "120Hz"),
+            options = fpsValues.map { if (it == 0) (if (isZh) "自动" else "Auto") else "${it}Hz" },
             selectedIndex = fpsIdx,
             onSelect = { idx -> bridge.updateDisplayPrefsAsync(fpsValues[idx], curDpiPct, status.windowSupersampleMode) },
         )

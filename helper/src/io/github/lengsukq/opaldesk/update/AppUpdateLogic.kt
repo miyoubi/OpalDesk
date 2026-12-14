@@ -17,6 +17,19 @@ object AppUpdateLogic {
     const val ALL_RELEASES_WEB_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
 
+    enum class UpdateChannel(val apiUrl: String, val releasesUrl: String) {
+        STABLE(LATEST_RELEASE_API_URL, ALL_RELEASES_WEB_URL),
+        BETA("https://api.github.com/repos/Su163/OpalDesk/releases?per_page=30",
+            "https://github.com/Su163/OpalDesk/releases");
+    }
+
+    fun installedVersion(version: String, batch: String): String =
+        if (batch.matches(Regex("r[0-9]+", RegexOption.IGNORE_CASE)))
+            "${normalizeVersion(version)}-${batch.lowercase(Locale.US)}" else normalizeVersion(version)
+
+    fun defaultChannel(batch: String): UpdateChannel =
+        if (batch.matches(Regex("r[0-9]+", RegexOption.IGNORE_CASE))) UpdateChannel.BETA else UpdateChannel.STABLE
+
     const val REMINDER_SNOOZE_MS = 7L * 24 * 60 * 60 * 1000
 
     fun reminderSnoozeUntil(nowMs: Long): Long = nowMs + REMINDER_SNOOZE_MS
@@ -70,7 +83,7 @@ object AppUpdateLogic {
     )
 
     fun normalizeVersion(raw: String): String {
-        val trimmed = raw.trim()
+        val trimmed = raw.trim().removePrefix("beta-")
         return if (trimmed.startsWith("v", ignoreCase = true)) {
             trimmed.substring(1).trim()
         } else {
@@ -95,7 +108,13 @@ object AppUpdateLogic {
             pa.preRelease.isEmpty() && pb.preRelease.isEmpty() -> 0
             pa.preRelease.isEmpty() -> 1
             pb.preRelease.isEmpty() -> -1
-            else -> pa.preRelease.compareTo(pb.preRelease, ignoreCase = true)
+            else -> {
+                val aBatch = pa.preRelease.removePrefix("r").toIntOrNull()
+                val bBatch = pb.preRelease.removePrefix("r").toIntOrNull()
+                if (pa.preRelease.startsWith("r") && pb.preRelease.startsWith("r") && aBatch != null && bBatch != null)
+                    aBatch.compareTo(bBatch)
+                else pa.preRelease.compareTo(pb.preRelease, ignoreCase = true)
+            }
         }
     }
 
@@ -134,9 +153,22 @@ object AppUpdateLogic {
      */
     fun parseLatestReleaseJson(json: String): ReleaseInfo? {
         val root = JsonLite.parse(json) as? Map<*, *> ?: return null
+        return parseRelease(root, UpdateChannel.STABLE)
+    }
+
+    fun parseBetaReleaseList(json: String): ReleaseInfo? {
+        val releases = JsonLite.parse(json) as? List<*> ?: return null
+        return releases.mapNotNull { (it as? Map<*, *>)?.let { root -> parseRelease(root, UpdateChannel.BETA) } }
+            .filter { it.apkDownloadUrl.isNotBlank() }
+            .maxWithOrNull { a, b -> compareVersions(a.versionName, b.versionName) }
+    }
+
+    private fun parseRelease(root: Map<*, *>, channel: UpdateChannel): ReleaseInfo? {
         if (root["draft"] == true) return null
         val tagName = (root["tag_name"] as? String)?.trim().orEmpty()
-        if (tagName.isEmpty()) return null
+        if (channel == UpdateChannel.BETA) {
+            if (root["prerelease"] != true || !tagName.matches(Regex("beta-v[0-9]+\\.[0-9]+\\.[0-9]+-r[0-9]+"))) return null
+        } else if (root["prerelease"] == true || !tagName.matches(Regex("v?[0-9]+\\.[0-9]+\\.[0-9]+"))) return null
         val versionName = normalizeVersion(tagName)
         val title = (root["name"] as? String)?.trim().orEmpty().ifBlank { "OpalDesk $tagName" }
         val rawBody = (root["body"] as? String).orEmpty()
@@ -144,10 +176,10 @@ object AppUpdateLogic {
         val publishedDate = publishedRaw.take(10).takeIf { it.length == 10 && it[4] == '-' } ?: ""
         val htmlUrl = (root["html_url"] as? String)?.trim().orEmpty()
             .takeIf { isAllowedReleaseUrl(it) }
-            ?: "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/$tagName"
+            ?: "${channel.releasesUrl}/tag/$tagName"
 
         val assets = root["assets"] as? List<*> ?: emptyList<Any>()
-        val selectedAsset = selectBestApkAsset(assets)
+        val selectedAsset = selectBestApkAsset(assets, channel, tagName)
         val assetName = selectedAsset?.name.orEmpty()
         val assetUrl = selectedAsset?.downloadUrl.orEmpty()
         val assetSize = selectedAsset?.sizeBytes ?: 0L
@@ -247,16 +279,18 @@ object AppUpdateLogic {
         val priority: Int,
     )
 
-    private fun selectBestApkAsset(assets: List<*>): ApkAssetCandidate? {
+    private fun selectBestApkAsset(assets: List<*>, channel: UpdateChannel, tagName: String): ApkAssetCandidate? {
         val candidates = ArrayList<ApkAssetCandidate>()
         for (item in assets) {
             val map = item as? Map<*, *> ?: continue
             val name = (map["name"] as? String)?.trim().orEmpty()
             val url = (map["browser_download_url"] as? String)?.trim().orEmpty()
             if (!name.endsWith(".apk", ignoreCase = true)) continue
-            if (!isAllowedReleaseUrl(url)) continue
+            if (!isAllowedReleaseUrl(url) || !url.startsWith("${channel.releasesUrl}/download/$tagName/", ignoreCase = true)) continue
             val lower = name.lowercase(Locale.US)
-            if (lower.contains("unsigned") || lower.contains("debug")) continue
+            val hostAsset = lower.startsWith("opaldesk") ||
+                (channel == UpdateChannel.BETA && lower == "v${normalizeVersion(tagName)}-opaldesk.apk".lowercase(Locale.US))
+            if (!hostAsset || lower.contains("unsigned") || lower.contains("debug")) continue
             val size = (map["size"] as? Number)?.toLong() ?: 0L
             val rawDigest = (map["digest"] as? String)?.trim().orEmpty()
             val sha256 = if (rawDigest.startsWith("sha256:", ignoreCase = true)) {

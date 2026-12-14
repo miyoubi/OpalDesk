@@ -10,17 +10,27 @@ import static io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayPai
 public final class AirPlayPairSetup {
     private AirPlayPairSetup(){}
     private static final int METHOD=0,SALT=2,PROOF=4;
+    @FunctionalInterface public interface CodeProvider { char[] get() throws IOException, GeneralSecurityException; }
     public static TrustedPeer setup(Identity local, byte[] localPublicKey, char[] userCode, Transport transport)
             throws IOException, GeneralSecurityException {
-        if(local==null||transport==null||localPublicKey==null||localPublicKey.length!=32||userCode==null)
+        validateCode(userCode);
+        return setupWithCode(local,localPublicKey,() -> userCode.clone(),transport);
+    }
+    private static void validateCode(char[] code) throws GeneralSecurityException {
+        if(code==null||code.length<4||code.length>16)throw new GeneralSecurityException("invalid setup code");
+        for(char c:code)if(c<'0'||c>'9')throw new GeneralSecurityException("invalid setup code");
+    }
+    /** Send M1 before prompting, so receivers that display a code in response can do so. */
+    public static TrustedPeer setupWithCode(Identity local, byte[] localPublicKey, CodeProvider provider, Transport transport)
+            throws IOException, GeneralSecurityException {
+        if(local==null||transport==null||localPublicKey==null||localPublicKey.length!=32||provider==null)
             throw new GeneralSecurityException("setup credentials required");
-        char[] code=userCode.clone();byte[] session=null,encryption=null,signKey=null,accessoryKey=null;
+        char[] code=null;byte[] session=null,encryption=null,signKey=null,accessoryKey=null;
         try {
-            // Validate user input before any network exchange; never retry automatically or use a default PIN.
-            if(code.length<4||code.length>16)throw new GeneralSecurityException("invalid setup code");
-            for(char c:code)if(c<'0'||c>'9')throw new GeneralSecurityException("invalid setup code");
             var m2=reply(transport.exchange(tlv(Map.of(STATE,new byte[]{1},METHOD,new byte[]{0}))),2);
-            try(var srp=new AirPlaySrpClient(required(m2,SALT,16,64),required(m2,PUBLIC_KEY,1,384),code)){
+            byte[] salt=required(m2,SALT,16,64), publicB=required(m2,PUBLIC_KEY,1,384);
+            code=provider.get(); validateCode(code);
+            try(var srp=new AirPlaySrpClient(salt,publicB,code)){
                 var m4=reply(transport.exchange(tlv(Map.of(STATE,new byte[]{3},PUBLIC_KEY,srp.publicA(),PROOF,srp.proof()))),4);
                 session=srp.verify(required(m4,PROOF,64,64));
             }
@@ -38,7 +48,7 @@ public final class AirPlayPairSetup {
             if(!valid(publicKey,concat(accessoryKey,id,publicKey),required(peer,SIGNATURE,64,64)))throw new GeneralSecurityException("accessory signature rejected");
             return new TrustedPeer(id,publicKey);
         } finally {
-            Arrays.fill(code,'\0');for(byte[] value:new byte[][]{session,encryption,signKey,accessoryKey})if(value!=null)Arrays.fill(value,(byte)0);
+            if(code!=null)Arrays.fill(code,'\0');for(byte[] value:new byte[][]{session,encryption,signKey,accessoryKey})if(value!=null)Arrays.fill(value,(byte)0);
         }
     }
     private static Map<Integer,byte[]> reply(byte[] body,int state)throws IOException{

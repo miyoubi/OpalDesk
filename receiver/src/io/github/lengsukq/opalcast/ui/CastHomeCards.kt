@@ -104,14 +104,15 @@ internal fun buildCastBitrateSelectorRow(
     }
     ReceiverPrefs.BITRATE_PRESETS_KBPS.forEachIndexed { idx, kbps ->
         val selected = (cur == kbps)
-        val label = if (kbps == 0) "自动" else "${kbps / 1000}M"
+        val label = if (kbps == 0) context.getString(R.string.workspace_auto) else "${kbps / 1000} Mbps"
         val chip = TextView(context).apply {
             text = label
             setTextColor(if (selected) pal.inkPrimary else pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif-medium", if (selected) Typeface.BOLD else Typeface.NORMAL)
             gravity = Gravity.CENTER
-            minHeight = dp(30)
+            minHeight = dp(48)
+            isSelected = selected
             isClickable = true
             isFocusable = true
             setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -128,6 +129,7 @@ internal fun buildCastBitrateSelectorRow(
                 }
             }
         }
+        if (selected) scroll.post { scroll.scrollTo((chip.left - (scroll.width - chip.width) / 2).coerceAtLeast(0), 0) }
         row.addView(
             chip,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

@@ -53,6 +53,8 @@ public final class GameStreamControlServer implements AutoCloseable {
     private final SSLServerSocket https;
     private volatile boolean closed;
     private boolean started;
+    private final java.util.concurrent.atomic.AtomicBoolean firstServerInfo = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean firstRejectedPeer = new java.util.concurrent.atomic.AtomicBoolean();
 
     public GameStreamControlServer(Inet4Address address, int prefix, int httpPort, int httpsPort,
             SelfSignedCertGenerator.ServerIdentity identity, GameStreamTrustStore trust,
@@ -122,6 +124,7 @@ public final class GameStreamControlServer implements AutoCloseable {
         started = true;
         daemonThread(() -> accept(http), "OpalGameStreamHttp").start();
         daemonThread(() -> accept(https), "OpalGameStreamHttps").start();
+        System.out.println("OPALDESK_GAMESTREAM_CONTROL_LISTENING http="+httpPort()+" https="+httpsPort()+" ipv4=true prefix="+prefix);
     }
 
     private void accept(ServerSocket listener) {
@@ -130,8 +133,10 @@ public final class GameStreamControlServer implements AutoCloseable {
             try {
                 socket = listener.accept();
                 synchronized (this) {
-                    if (closed || !sameSubnet(socket.getInetAddress())
-                            || clients.size() >= MAX_CONNECTIONS) {
+                    boolean local = sameSubnet(socket.getInetAddress());
+                    if (!local && firstRejectedPeer.compareAndSet(false,true))
+                        System.err.println("OPALDESK_GAMESTREAM_CONTROL_REJECTED reason=outside_bound_subnet");
+                    if (closed || !local || clients.size() >= MAX_CONNECTIONS) {
                         closeQuietly(socket);
                         continue;
                     }
@@ -190,6 +195,8 @@ public final class GameStreamControlServer implements AutoCloseable {
             String path = q < 0 ? target : target.substring(0, q);
             if (!path.matches("/[a-zA-Z0-9]+")) throw new IOException("Invalid endpoint");
             Map<String, String> params = q < 0 ? new HashMap<>() : query(target.substring(q + 1));
+            if ("/serverinfo".equals(path) && firstServerInfo.compareAndSet(false,true))
+                System.out.println("OPALDESK_GAMESTREAM_SERVERINFO_RECEIVED");
             String response = api.handle(path, params, socket.getInetAddress().getHostAddress(),
                     address.getHostAddress(), httpPort(), httpsPort(), cert);
             if (!closed) send(socket, response);
@@ -277,6 +284,7 @@ public final class GameStreamControlServer implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        System.out.println("OPALDESK_GAMESTREAM_CONTROL_CLOSED");
         pairing.close();
         closeQuietly(http);
         closeQuietly(https);

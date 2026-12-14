@@ -53,6 +53,7 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
     var options by remember(id, version, bundled, connected) { mutableStateOf<List<PluginSettingOption>?>(null) }
     var loading by remember(id, version, bundled, connected) { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
+    var advanced by remember(id,version) { mutableStateOf(false) }
     LaunchedEffect(id, version, bundled, connected, retry) {
         loading = true
         options = if (connected && (version > 0 || bundled)) withContext(Dispatchers.IO) {
@@ -97,7 +98,13 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!onPhone) OpalText(text = if (isZh) "配置修改请在手机主屏完成。" else "Change settings on the phone.", fontSize = 11.5.sp, color = OpalPalette.AccentAmber)
-        registered.forEach { option ->
+        val advancedIds = if (id == "carplay") setOf("accessory_pin", "accessory_peer", "algorithm", "wired_peer", "airplay_port") else emptySet()
+        if (registered.any { it.id in advancedIds }) {
+            OpalButton(label = if (isZh) (if (advanced) "收起高级设置" else "高级设置（证书 / USB 网络）")
+                else (if (advanced) "Hide advanced settings" else "Advanced settings (certificate / USB network)"),
+                compact = true, filled = false, onClick = { advanced = !advanced })
+        }
+        registered.filter { advanced || it.id !in advancedIds }.forEach { option ->
             key(option.id) {
                 if (option.kind == "HOST_PANEL") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

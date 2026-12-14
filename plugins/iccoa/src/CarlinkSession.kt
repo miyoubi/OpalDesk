@@ -35,6 +35,7 @@ internal class CarlinkSession(
     @Volatile private var player:IccoaRtsp? = null
     @Volatile private var paused = false
     private var sound = false
+    private val contacts = CarlinkTouchSequence()
 
     private fun worker(stage:String, action:()->Unit) {
         pool.execute {
@@ -63,7 +64,7 @@ internal class CarlinkSession(
             if (port == 4321) {
                 do {
                     accept().use { input(it) }
-                    media.cancel()
+                    cancelInput()
                 } while (!stopped.get() && !link.usb)
             } else if (port == 7236) {
                 accept().use { socket ->
@@ -144,19 +145,27 @@ internal class CarlinkSession(
     @Synchronized private fun pause() {
         if (config == null || paused) return
         paused = true
+        contacts.reset()
         media.pause()
         audio.pause()
         updateAudio()
     }
+    @Synchronized private fun cancelInput() {
+        contacts.reset()
+        media.cancel()
+    }
+
+    @Synchronized private fun dispatchInput(event: org.json.JSONObject) {
+        val video = config ?: return
+        if (paused || stopped.get()) return
+        if (event.optInt("type") == 1) {
+            val touch = contacts.next(event, video)
+            if (touch != null) media.touch(touch) else cancelInput()
+        } else if (event.optInt("action") == 0) media.key(event.optInt("keycode"))
+    }
+
     private fun input(socket:Socket) {
-        val json = IccoaInputJson { event ->
-            val video = config ?: return@IccoaInputJson
-            if (paused || stopped.get()) return@IccoaInputJson
-            if (event.optInt("type") == 1) {
-                val touch = IccoaInputEvent.touch(event,video)
-                if (touch != null) media.touch(touch) else media.cancel()
-            } else if (event.optInt("action") == 0) media.key(event.optInt("keycode"))
-        }
+        val json = IccoaInputJson(::dispatchInput)
         IccoaInputReader.read(socket.getInputStream(), key::decryptUibc, json, requireEncrypted = !link.usb)
     }
 

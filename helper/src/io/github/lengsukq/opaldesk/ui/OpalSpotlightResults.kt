@@ -163,7 +163,10 @@ internal fun SpotlightResultsList(
                         selected = entry.flatIndex == controller.selectedIndex,
                         appIcon = iconProvider?.invoke(entry.item),
                         onHover = { controller.selectIndex(entry.flatIndex) },
-                        onClick = { onSelectItem(entry.item) },
+                        onClick = {
+                            controller.selectIndex(entry.flatIndex)
+                            onSelectItem(entry.item)
+                        },
                         onContext = if (onContextItem != null &&
                             (entry.item.category == SpotlightCategory.APP ||
                                 entry.item.category == SpotlightCategory.RUNNING_WINDOW)

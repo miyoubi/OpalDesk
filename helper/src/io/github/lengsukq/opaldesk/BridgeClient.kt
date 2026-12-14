@@ -227,13 +227,14 @@ object BridgeClient {
             }, 0)
         } catch (_: Throwable) {
         }
-        ioExec.execute {
+        desktopControlExec.execute {
             val initialStatus = refreshStatus()
             if (binder !== next || !initialStatus.connected || initialStatus.restartRequired) return@execute
             val ctx = appContext
             if (ctx != null) {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
+                io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.inheritLegacySupersample(ctx, initialStatus.windowSupersampleMode)
                 syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig, reconnect = true)
                 val st = refreshStatus()
                 val micOn = io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteMicEnabled(ctx)

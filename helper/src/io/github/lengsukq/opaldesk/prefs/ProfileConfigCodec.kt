@@ -104,7 +104,7 @@ internal object ProfileConfigCodec {
     }
 
     fun toJson(state: ProfileStoreState): String = buildString(1024) {
-        append("{\"version\":3")
+        append("{\"version\":4")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))
         append(",\"autoMatchTargetSlot\":").append(state.autoMatchTargetSlot)
         append(",\"profiles\":[")
@@ -115,6 +115,13 @@ internal object ProfileConfigCodec {
             append(",\"globalCustomDpi\":").append(p.globalCustomDpi)
             append(",\"windowDpiScalePct\":").append(p.windowDpiScalePct)
             append(",\"targetFps\":").append(p.targetFps)
+            val display = p.displayPreferences.normalized()
+            append(",\"desktopUiScale\":").append(display.desktopUiScale)
+            display.windowSupersampleMode?.let { append(",\"windowSupersampleMode\":").append(it) }
+            append(",\"autoBlackout\":").append(display.autoBlackout)
+            append(",\"pseudoBlackout\":").append(display.pseudoBlackout)
+            append(",\"audioBitrate\":").append(display.audioBitrate)
+            append(",\"trackpadSensitivity\":").append(display.trackpadSensitivity)
             append(",\"maxVdCount\":").append(p.maxVdCount)
             append(",\"inputBackendMode\":").append(p.inputBackendMode)
             append(",\"keepLayoutOnExit\":").append(p.keepLayoutOnExit)
@@ -185,13 +192,13 @@ internal object ProfileConfigCodec {
         append("]}")
     }
 
-    fun fromJson(raw: String?): ProfileStoreState? {
+    fun fromJson(raw: String?, legacy: SlotDisplayPreferences = SlotDisplayPreferences()): ProfileStoreState? {
         if (raw.isNullOrBlank()) return null
         return try {
             val root = MiniJson.parseObject(raw) ?: return null
             val activeId = root.int("activeProfileId", 0).coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1)
             val autoMatch = root.bool("autoMatchTargetSlot", true)
-            val defaults = ProfileConfigStore.defaultSlots()
+            val defaults = ProfileConfigStore.defaultSlots().map { it.copy(displayPreferences = legacy.normalized()) }
             val byId = LinkedHashMap<Int, WorkspaceProfileConfig>()
             defaults.forEach { byId[it.id] = it }
 
@@ -281,6 +288,14 @@ internal object ProfileConfigCodec {
                         appWindowBounds = boundsMap,
                         savedLayout = layoutList,
                         stageWorkspace = StageWorkspaceCodec.parse(po.obj("stageWorkspace")),
+                        displayPreferences = SlotDisplayPreferences(
+                            desktopUiScale = po.double("desktopUiScale", legacy.desktopUiScale.toDouble()).toFloat(),
+                            windowSupersampleMode = po.int("windowSupersampleMode", legacy.windowSupersampleMode ?: -1).takeIf { it in 0..2 },
+                            autoBlackout = po.bool("autoBlackout", legacy.autoBlackout),
+                            pseudoBlackout = po.bool("pseudoBlackout", legacy.pseudoBlackout),
+                            audioBitrate = po.int("audioBitrate", legacy.audioBitrate),
+                            trackpadSensitivity = po.double("trackpadSensitivity", legacy.trackpadSensitivity.toDouble()).toFloat(),
+                        ).normalized(),
                     )
                 }
             }

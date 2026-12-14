@@ -331,7 +331,7 @@ class Iap2SenderSession(
         allowIdentificationDowngrade: Boolean = false,
     ): CarPlayEndpoint {
         val authenticator = accessoryAuthenticator ?: throw IOException("accessory trust is not provisioned")
-        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        var deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         if (!channel.awaitReady(remainingMillis(deadline))) {
             throw IOException("iAP2 链路协商超时")
         }
@@ -390,7 +390,7 @@ class Iap2SenderSession(
         //  - 测试台 DiPlay（Carlinkit AuthV3 EC 身份）：**只接受精确 32B**，长度不符直接断链。
         // 常规轮全部无应答时由 0x5702 判定放行；识别降级轮必须等到车机的挑战应答。
         val pinnedLength = receiverPolicy.pinnedMfiChallengeLength
-        runMfiChallenge(
+        deadline += runMfiChallenge(
             deadline,
             verifiedAccessory = verifiedAccessory,
             prefer20First = receiverPolicy.preferLegacyMfi20First,
@@ -406,6 +406,7 @@ class Iap2SenderSession(
             pinnedLength = pinnedLength,
             requireResponse = true,
         )
+        if (!channel.isAlive || remainingMillis(deadline) == 0L) throw IOException("accessory authentication link expired")
         send(Iap2MessageIds.MFI_AUTHENTICATION_SUCCEEDED)
         log("iap2 accessory challenge verified")
         reached(ConnectionMilestone.IAP2_AUTHENTICATED)
@@ -1018,7 +1019,7 @@ class Iap2SenderSession(
         /** 接收端策略固定的挑战长度：只发这一档，等 [MfiLengthMemory.KNOWN_GOOD_WINDOW_MS]。 */
         pinnedLength: Int? = null,
         requireResponse: Boolean,
-    ) {
+    ): Long {
         val baselineLengths =
             if (prefer20First) {
                 listOf(MFI_ATTEMPTS[1].first, MFI_ATTEMPTS[0].first, MFI_ATTEMPTS[2].first)
@@ -1054,6 +1055,7 @@ class Iap2SenderSession(
             val window = minOf(System.nanoTime() + windowMillis * 1_000_000L, deadline)
             var gotResponse = false
             var gotFailure = false
+            var verificationNanos = 0L
             while (true) {
                 val remaining = (window - System.nanoTime()) / 1_000_000L
                 if (remaining <= 0) break
@@ -1071,8 +1073,10 @@ class Iap2SenderSession(
                     Iap2MessageIds.MFI_RESPONSE -> {
                         if (request != null && !request.matches(control)) continue
                         if (requireResponse && !hasMfiPayload(frame)) throw IOException("iAP2 识别降级后未收到有效的 0xaa03 应答载荷")
+                        val verificationStart = System.nanoTime()
                         if (!verifiedAccessory.verifyChallenge(challenge, verifiedParameter(frame)))
                             throw IOException("accessory challenge signature rejected")
+                        verificationNanos = (System.nanoTime() - verificationStart).coerceIn(0L, 30_000_000_000L)
                         gotResponse = true
                     }
 
@@ -1093,7 +1097,7 @@ class Iap2SenderSession(
             if (gotResponse) {
                 // 多档共用连接时，迟到应答可能属于上一档；无可靠归属就不训练成功参数。
                 if (position == 0) receiverKey?.let { MfiLengthMemory.recordSuccess(context, it, size) }
-                return
+                return verificationNanos
             }
             if (gotFailure) {
                 receiverKey?.let { MfiLengthMemory.recordRejected(context, it, size) }

@@ -189,20 +189,20 @@ class ProfileConfigStoreTest {
     }
 
     @Test
-    fun externalUiScalePersistsAcrossSlotLoadsAndAutoMatch() {
-        val originalScale = AppPrefs.externalUiScaleFlow.value
+    fun displayPreferencesFollowSlotLoadsAndAutoMatch() {
+        val original = ProfileConfigStore.stateFlow.value
         try {
             ProfileConfigStore.setAutoMatchTargetSlot(null, true)
             ProfileConfigStore.loadSlot(null, 0)
 
-            // User picks 100% (1.0f) in display settings
             AppPrefs.setExternalUiScale(null, 1.0f)
+            ProfileConfigStore.persistSlotDisplayPreferences(null) { it.copy(autoBlackout = true, pseudoBlackout = true, audioBitrate = 128_000, trackpadSensitivity = 2f, windowSupersampleMode = 2) }
             assertEquals(1.0f, AppPrefs.externalUiScaleFlow.value, 0.001f)
             assertFalse(ProfileConfigStore.stateFlow.value.hasUnsavedChanges)
 
-            // Switching slots manually or via display target auto-match must NOT revert UI scale
             ProfileConfigStore.loadSlot(null, 1)
-            assertEquals(1.0f, AppPrefs.externalUiScaleFlow.value, 0.001f)
+            AppPrefs.setExternalUiScale(null, 1.75f)
+            ProfileConfigStore.persistSlotDisplayPreferences(null) { it.copy(autoBlackout = false, pseudoBlackout = false, audioBitrate = 320_000, trackpadSensitivity = 0.8f, windowSupersampleMode = 1) }
 
             val macTarget = ProfileConfigStore.resolveDisplayTarget(
                 isExternalMonitor = false,
@@ -210,16 +210,40 @@ class ProfileConfigStoreTest {
                 remotePeerName = "MacBook Pro",
             )
             ProfileConfigStore.autoSelectSlotForTarget(null, macTarget)
+            val selected = ProfileConfigStore.workingConfig
+            assertEquals(selected.displayPreferences.desktopUiScale, AppPrefs.externalUiScaleFlow.value, 0.001f)
+            ProfileConfigStore.loadSlot(null, 0)
             assertEquals(1.0f, AppPrefs.externalUiScaleFlow.value, 0.001f)
-
-            // Switching to 175% TV and saving without touching slot UI scale preserves 1.75f
-            AppPrefs.setExternalUiScale(null, 1.75f)
-            ProfileConfigStore.saveWorkingToSlot(null, targetSlotId = 0, scene = null, saveCurrentLayout = false)
-            ProfileConfigStore.loadSlot(null, 3)
+            assertEquals(2f, AppPrefs.trackpadSensitivityFlow.value, 0.001f)
+            assertTrue(AppPrefs.autoBlackoutOnCastFlow.value)
+            assertEquals(128_000, ProfileConfigStore.workingConfig.displayPreferences.audioBitrate)
+            assertTrue(ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout)
+            assertEquals(2, ProfileConfigStore.workingConfig.displayPreferences.windowSupersampleMode)
+            ProfileConfigStore.loadSlot(null, 1)
             assertEquals(1.75f, AppPrefs.externalUiScaleFlow.value, 0.001f)
+            assertFalse(AppPrefs.autoBlackoutOnCastFlow.value)
+            assertEquals(320_000, ProfileConfigStore.workingConfig.displayPreferences.audioBitrate)
+            assertEquals(1, ProfileConfigStore.workingConfig.displayPreferences.windowSupersampleMode)
         } finally {
-            AppPrefs.setExternalUiScale(null, originalScale)
+            original.slots.forEach { slot ->
+                ProfileConfigStore.loadSlot(null, slot.id)
+                ProfileConfigStore.persistSlotDisplayPreferences(null) { slot.displayPreferences }
+            }
+            ProfileConfigStore.loadSlot(null, original.activeSlotId)
+            ProfileConfigStore.setAutoMatchTargetSlot(null, original.autoMatchTargetSlot)
         }
+    }
+
+    @Test
+    fun legacyDisplayPreferencesMigrateAndRoundTripIndependently() {
+        val legacy = io.github.lengsukq.opaldesk.prefs.SlotDisplayPreferences(desktopUiScale = 2f, autoBlackout = true, pseudoBlackout = true, audioBitrate = 320_000, trackpadSensitivity = 2.5f)
+        val old = io.github.lengsukq.opaldesk.prefs.ProfileConfigCodec.fromJson("""{"version":3,"activeProfileId":1,"profiles":[{"id":1,"targetFps":90}]}""", legacy)!!
+        assertTrue(old.slots.all { it.displayPreferences == legacy })
+        assertEquals(90, old.workingConfig.targetFps)
+        val modified = old.slots.map { if (it.id == 1) it.copy(displayPreferences = legacy.copy(windowSupersampleMode = 2, desktopUiScale = 1f)) else it }
+        val restored = ProfileConfigStore.fromJson(ProfileConfigStore.toJson(old.copy(slots = modified, workingConfig = modified[1])))!!
+        assertEquals(modified.map { it.displayPreferences }, restored.slots.map { it.displayPreferences })
+        assertEquals(1f, restored.workingConfig.displayPreferences.desktopUiScale, 0.001f)
     }
 
     @Test

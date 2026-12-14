@@ -21,6 +21,7 @@ import io.github.lengsukq.opaldesk.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Stage Manager is an opt-in desktop window mode. It reuses daemon minimize/focus rather
@@ -153,22 +154,31 @@ internal fun StageManagerHost(
         val layout = if (disable) null else planForGroup(target, latest.windows.filter { it.windowId in targetVisible && it.windowId in targetMembers })
         val targetFrames = layout?.second.orEmpty()
         ui.stage.busy = true
-        val outgoing = latest.windows.filter { it.windowId in change.minimize }.take(6).mapNotNull { win ->
-            LiveWindowPreviewRegistry.captureLivePreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
-                StageWindowGhost(win.windowId, win.frame, it, ui.stage.dropTargets[next.groups.firstOrNull { group -> win.windowId in group.windows }?.id], false)
-            }
-        }
-        val incoming = latest.windows.filter { it.windowId in change.restore }.take(6).mapNotNull { win ->
-            LiveWindowPreviewRegistry.getCachedPreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
-                StageWindowGhost(win.windowId, targetFrames[win.windowId] ?: win.frame, it, ui.stage.dropTargets[target], true)
-            }
-        }
-        ui.stage.ghosts = outgoing + incoming
+        val outgoingWindows = latest.windows.filter { it.windowId in change.minimize }.take(6)
         val managed = ui.stage.managedWindows.toSet()
         val priorFocus = latest.focusedWindow?.windowId
         val savedFocus = ui.stage.savedLayouts[target]?.focusId
         scope.launch {
             try {
+            // Animation previews are optional. Bound the entire capture batch and never
+            // wait synchronously for TextureView/HWUI on the desktop input thread.
+            val captured = mutableMapOf<Int, android.graphics.Bitmap>()
+            withTimeoutOrNull(120L) {
+                for (win in outgoingWindows) {
+                    LiveWindowPreviewRegistry.capturePassivePreview(win.windowId)?.let { captured[win.windowId] = it }
+                }
+            }
+            val outgoing = outgoingWindows.mapNotNull { win ->
+                (captured[win.windowId] ?: LiveWindowPreviewRegistry.getCachedPreview(win.windowId))?.takeUnless { it.isRecycled }?.let {
+                    StageWindowGhost(win.windowId, win.frame, it, ui.stage.dropTargets[next.groups.firstOrNull { group -> win.windowId in group.windows }?.id], false)
+                }
+            }
+            val incoming = latest.windows.filter { it.windowId in change.restore }.take(6).mapNotNull { win ->
+                LiveWindowPreviewRegistry.getCachedPreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
+                    StageWindowGhost(win.windowId, targetFrames[win.windowId] ?: win.frame, it, ui.stage.dropTargets[target], true)
+                }
+            }
+            ui.stage.ghosts = outgoing + incoming
             val outcome = withContext(Dispatchers.IO) {
                 val stageApplied = mutableSetOf<Int>()
                 val minimized = mutableSetOf<Int>()

@@ -1,11 +1,18 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
+import android.view.PixelCopy
+import android.view.Surface
 import android.view.TextureView
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Lightweight registry of mounted live [TextureView]s so Mission Control / Exposé can capture
@@ -17,6 +24,9 @@ object LiveWindowPreviewRegistry {
     private val liveViews = ConcurrentHashMap<Int, WeakReference<TextureView>>()
     private val liveContainers = ConcurrentHashMap<Int, WeakReference<WindowSurfaceContainerView>>()
     private val renderedTextures = ConcurrentHashMap<Int, WeakReference<TextureView>>()
+    // Main-thread owned: never queue multiple GPU preview readbacks.
+    private var previewCopyInFlight = false
+    private val previewHandler by lazy { Handler(Looper.getMainLooper()) }
     private val cachedPreviews = object : LruCache<Int, Bitmap>(MAX_PREVIEW_CACHE_KB) {
         override fun sizeOf(key: Int, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
@@ -109,6 +119,55 @@ object LiveWindowPreviewRegistry {
             return fresh
         }
         return getCachedPreview(windowId)
+    }
+
+    /** Passive previews must never synchronously wait for HWUI on the UI thread. */
+    suspend fun capturePassivePreview(windowId: Int, maxLongEdge: Int = 540): Bitmap? {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        frozenFrame(windowId)?.let { return it }
+        val view = liveViews[windowId]?.get() ?: return getCachedPreview(windowId)
+        if (previewCopyInFlight || !hasRenderedSurface(windowId) ||
+            view.width <= 0 || view.height <= 0) return getCachedPreview(windowId)
+        val texture = view.surfaceTexture ?: return getCachedPreview(windowId)
+        val scale = (maxLongEdge.toFloat() / maxOf(view.width, view.height)).coerceAtMost(1f)
+        val width = (view.width * scale).toInt().coerceAtLeast(1)
+        val height = (view.height * scale).toInt().coerceAtLeast(1)
+        val result = withTimeoutOrNull(500L) {
+            suspendCancellableCoroutine<Bitmap?> { continuation ->
+                val surface = try { Surface(texture) } catch (_: RuntimeException) {
+                    continuation.resume(null)
+                    return@suspendCancellableCoroutine
+                }
+                val bitmap = try { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
+                catch (_: RuntimeException) {
+                    surface.release()
+                    continuation.resume(null)
+                    return@suspendCancellableCoroutine
+                }
+                previewCopyInFlight = true
+                try {
+                    PixelCopy.request(surface, bitmap, { code ->
+                        surface.release()
+                        previewCopyInFlight = false
+                        val valid = code == PixelCopy.SUCCESS && liveViews[windowId]?.get() === view &&
+                            view.surfaceTexture === texture && hasRenderedSurface(windowId)
+                        if (valid && continuation.isActive) {
+                            cachedPreviews.put(windowId, bitmap)
+                            continuation.resume(bitmap)
+                        } else {
+                            bitmap.recycle()
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    }, previewHandler)
+                } catch (_: RuntimeException) {
+                    previewCopyInFlight = false
+                    surface.release()
+                    bitmap.recycle()
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            }
+        }
+        return result ?: getCachedPreview(windowId)
     }
 
     /** User screenshots are not stored in the thumbnail LRU. */

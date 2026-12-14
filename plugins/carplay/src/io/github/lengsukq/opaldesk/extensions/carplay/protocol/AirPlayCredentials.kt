@@ -20,6 +20,18 @@ internal class AirPlayCredentials(val seed:ByteArray, val peer:AirPlayPairVerify
         }
     }
 
+    fun verifyWithCode(channel:AirPlayRtspSession,id:String,provider:AirPlayPairSetup.CodeProvider,authorized:()->Boolean):ByteArray {
+        try {
+            check(authorized())
+            val local = AirPlayPairVerify.Identity(id.toByteArray(), AirPlayPairVerify.Seed(seed))
+            val trusted = peer ?: channel.setupWithCode(local,AirPlayCrypto.ed25519PublicKey(seed),provider)
+            check(authorized())
+            channel.verify(local,trusted)
+            check(authorized())
+            return seed + trusted.publicKey() + trusted.id()
+        } finally { seed.fill(0) }
+    }
+
     companion object {
         fun load(bytes:ByteArray?):AirPlayCredentials {
             if (bytes == null) return AirPlayCredentials(ByteArray(32).also(SecureRandom()::nextBytes),null)

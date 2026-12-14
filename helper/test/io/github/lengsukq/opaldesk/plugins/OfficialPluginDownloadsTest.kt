@@ -1,10 +1,33 @@
 package io.github.lengsukq.opaldesk.plugins
 
 import java.net.URI
+import io.github.lengsukq.opaldesk.update.AppUpdateLogic.DownloadRoute
 import org.junit.Assert.*
 import org.junit.Test
 
 class OfficialPluginDownloadsTest {
+    @Test fun mirrorsWrapOnlyValidatedOfficialSourcesAndRejectForeignRedirects() {
+        for (id in listOf("moonlight", "ipv6", "carplay", "iccoa")) {
+            for (suffix in listOf("", ".manifest")) {
+                val source = OfficialPluginDownloads.repositoryUrl(id) + suffix
+                for (route in DownloadRoute.entries) {
+                    val uri = OfficialPluginDownloads.routedUrl(source, route)
+                    assertEquals(if (route == DownloadRoute.DIRECT) source else route.proxyPrefix + source, uri.toString())
+                    assertTrue(OfficialPluginDownloads.allowedForRoute(uri, route, source))
+                    assertFalse(OfficialPluginDownloads.allowedForRoute(URI("https://evil.test/file"), route, source))
+                    assertFalse(OfficialPluginDownloads.allowedForRoute(URI("https://ghfast.top/https://evil.test/file"), route, source))
+                    assertThrows(java.io.IOException::class.java) {
+                        OfficialPluginDownloads.routedUrl("https://raw.githubusercontent.com/other/repo/main/file", route)
+                    }
+                }
+            }
+        }
+        val source = OfficialPluginDownloads.MOONLIGHT_URL
+        val proxy = OfficialPluginDownloads.routedUrl(source, DownloadRoute.PROXY_1)
+        assertFalse(OfficialPluginDownloads.allowedForRoute(proxy, DownloadRoute.PROXY_2, source))
+        assertFalse(OfficialPluginDownloads.allowedForRoute(proxy, DownloadRoute.DIRECT, source))
+    }
+
     @Test fun allRegisteredPluginsShareTheSameRepositoryChannel() {
         for (id in listOf("moonlight", "ipv6", "carplay", "iccoa")) {
             val url = OfficialPluginDownloads.assetUrl(id, OfficialPluginDownloads.Channel.REPOSITORY)

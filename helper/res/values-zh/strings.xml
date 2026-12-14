@@ -128,6 +128,7 @@
     <string name="toast_wallpaper_read_failed">无法读取所选图片</string>
     <string name="toast_cast_locks_local_desktop">其他桌面会话正在运行，请使用手机触控板或先退出当前会话</string>
     <string name="toast_desktop_session_busy">请先退出当前桌面会话，再启动其他桌面</string>
+    <string name="toast_desktop_launch_denied">系统未能打开桌面，请返回应用后重试。</string>
     <string name="toast_not_in_external_or_cast">当前未处于外接屏或桌面投屏状态</string>
     <string name="toast_open_dev_settings_manual">请手动打开系统「设置 → 开发者选项」</string>
     <string name="toast_open_tether_settings_manual">请手动前往系统「设置 → 便携式热点 / USB 网络共享」开启</string>
@@ -611,6 +612,8 @@
     <string name="activation_shizuku_go">Shizuku 一键秒激活</string>
     <string name="activation_shizuku_auth">授权并激活 Shizuku</string>
     <string name="activation_shizuku_open">打开 Shizuku</string>
+    <string name="activation_shizuku_tutorial">不会激活？观看 B 站视频教程 ↗</string>
+    <string name="activation_shizuku_tutorial_copied">已复制视频教程链接，请在浏览器中打开</string>
     <string name="activation_shizuku_auto_title">打开应用时自动通过 Shizuku 静默重连</string>
     <string name="activation_shizuku_auto_sub">设备重启且 Shizuku 已就绪时自动拉起守护进程</string>
     <string name="activation_pc_desc">将手机通过数据线连接电脑（开启 USB 调试），在 macOS / Linux / Windows 终端执行以下单行命令即可：</string>
@@ -1101,7 +1104,7 @@
 
     <!-- Frequently Asked Questions (FAQ) -->
     <string name="faq_title">常见问题（FAQ）</string>
-    <string name="faq_subtitle">触控、外接键鼠、投屏与激活高频排查指南</string>
+    <string name="faq_subtitle">激活、输入、投屏、窗口、插件与跨设备互联排查指南</string>
     <string name="faq_search_placeholder">搜索 USB 调试、鼠标侧键、投屏、DPI…</string>
     <string name="faq_result_count">%1$d 条</string>
     <string name="faq_pinned_badge">置顶</string>
@@ -1113,7 +1116,7 @@
     <string name="settings_faq_row_sub">无法触控、外接键鼠、侧键录制、投屏与激活排障</string>
     <string name="settings_faq_open_btn">查看 FAQ</string>
     <string name="dash_faq_entry_title">常见问题（FAQ）</string>
-    <string name="dash_faq_entry_sub">无法触控、外接鼠标、无线投屏与激活快速排查</string>
+    <string name="dash_faq_entry_sub">激活、输入、投屏、窗口、插件与跨设备互联排查指南</string>
     <string name="dash_faq_entry_btn">查看 ›</string>
     <string name="window_header_more">更多窗口操作</string>
     <string name="window_header_pin">窗口置顶</string>
@@ -1318,4 +1321,10 @@
     <string name="report_scene_required">请选择问题发生时的使用场景。</string>
     <string name="report_scene_cast_hint">建议复现问题后，同时在 OpalCast 接收端提交诊断日志，方便结合两端日志排查。</string>
     <string name="report_scene_cast_success_hint">提交 OpalCast 接收端反馈时，请附上本次反馈码：%1$s。</string>
+    <string name="settings_update_channel">更新通道</string>
+    <string name="settings_update_stable">正式版</string>
+    <string name="settings_update_beta">内测版</string>
+    <string name="settings_update_stable_hint">仅接收正式版更新；如需回退旧版本，请手动下载安装，Android 可能限制降级。</string>
+    <string name="settings_update_beta_hint">提前体验新功能，内测版本可能不稳定。</string>
+    <string name="faq_activation_help">还没激活？查看 Shizuku、无线调试与常见激活问题</string>
 </resources>

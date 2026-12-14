@@ -79,6 +79,10 @@ class ExternalDesktopActivity : ComponentActivity() {
         super.attachBaseContext(OpalLocalePolicy.wrapContext(newBase))
     }
 
+    internal fun onPhysicalReleaseConfirmed() {
+        if (physicalLaunchDisplay > 0) logPrimaryDisplayConfiguration(this, "after_release", physicalLaunchDisplay)
+    }
+
     companion object {
         private const val TAG = "OpalExtDesktop"
         const val EXTRA_TARGET_DISPLAY_ID = "targetDisplayId"
@@ -116,6 +120,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     internal fun onRendererReady() {
         if (physicalLaunchToken > 0 && ExternalAutoLaunchState.tracker.markReady(physicalLaunchDisplay, physicalLaunchToken)) {
             physicalReady = true
+            logPrimaryDisplayConfiguration(this, "renderer_ready", physicalLaunchDisplay)
         }
     }
 
@@ -947,6 +952,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         displayManager = null
         dismissPresentation()
         ExternalTrackpadBridge.clearSessionIfOwner(this)
+        if (physicalLaunchDisplay > 0) logPrimaryDisplayConfiguration(this, "after_dismiss", physicalLaunchDisplay)
         if (DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
             BridgeClient.setDexImeSessionActive("external_desktop", false)
             syncExternalDesktopAudioRoute(this, entering = false)

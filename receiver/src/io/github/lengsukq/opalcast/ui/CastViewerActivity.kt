@@ -60,6 +60,7 @@ class CastViewerActivity : Activity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var client: OpalCastClient? = null
+    private var sessionGeneration = 0
     private var wifiLowLatencyLock: WifiLowLatencyLock? = null
     private var micCapturer: CastMicCapturer? = null
     private var cameraCapturer: CastCameraCapturer? = null
@@ -135,7 +136,7 @@ class CastViewerActivity : Activity() {
 
     private val autoCollapseRunnable = Runnable {
         if (connected && toolbarExpanded && hasWindowFocus() && !toolbarOwnsFocus() &&
-            chrome.bitratePickerBar.visibility != View.VISIBLE && !chrome.expandedToolbar.isPressed) {
+            chrome.panel.visibility != View.VISIBLE && !chrome.expandedToolbar.isPressed) {
             setToolbarExpanded(false)
         }
     }
@@ -199,6 +200,7 @@ class CastViewerActivity : Activity() {
     private fun registerBackHandlerApi33() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val cb = OnBackInvokedCallback {
+            if (closeLocalPanel()) return@OnBackInvokedCallback
             if (OpalCastClient.sharedSideBackDedup.shouldSuppressDuplicateBackKey(
                     KeyEvent.KEYCODE_BACK,
                     KeyEvent.ACTION_DOWN,
@@ -222,6 +224,7 @@ class CastViewerActivity : Activity() {
         mainHandler.removeCallbacks(performanceTick)
         mainHandler.removeCallbacks(autoCollapseRunnable)
         if (::performanceHud.isInitialized) performanceHud.visibility = View.GONE
+        localBackKey = KeyEvent.KEYCODE_UNKNOWN
         super.onPause()
     }
 
@@ -328,6 +331,7 @@ class CastViewerActivity : Activity() {
             initialPeerName = peerName,
             callbacks = CastViewerToolbarCallbacks(
                 onScheduleAutoCollapse = ::scheduleAutoCollapse,
+                onPanelOpened = ::releaseHeldKeysAndResetIme,
                 onExpandToolbar = { setToolbarExpanded(true) },
                 onCollapseToolbar = { setToolbarExpanded(false) },
                 onBack = { client?.sendSystemAction(OpalCastClient.SYS_BACK) },
@@ -359,14 +363,20 @@ class CastViewerActivity : Activity() {
                     }
                 },
                 onRefreshKeyFrame = { client?.requestKeyFrame() },
-                onTogglePerformance = { performanceEnabled = !performanceEnabled; refreshPerformanceHud() },
+                onTogglePerformance = {
+                    performanceEnabled = !performanceEnabled
+                    refreshPerformanceHud()
+                    refreshToolbarStates(imeBridgeView.isImeVisible)
+                },
                 onDisconnect = { finish() },
                 onExitFullscreen = {
                     remoteFullscreenTitle = ""
                     chrome.fullscreenExitChip.visibility = View.GONE
                     client?.sendSystemAction(OpalCastClient.SYS_HOME, OpalCastClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
                 },
-                onRetryConnect = ::startPeerSession,
+                onRetryConnect = {
+                    if (chrome.overlayRetryBtn.visibility == View.VISIBLE) startPeerSession()
+                },
             ),
         )
 
@@ -405,6 +415,11 @@ class CastViewerActivity : Activity() {
     }
 
     private fun startPeerSession() {
+        val generation = ++sessionGeneration
+        fun updateSession(action: () -> Unit) = runOnUiThread {
+            if (generation == sessionGeneration && !isDestroyed && !isFinishing) action()
+        }
+        chrome.resetSecondaryControls()
         client?.stop()
         client = null
         connected = false
@@ -449,7 +464,7 @@ class CastViewerActivity : Activity() {
             defaultRejectedMessage = getString(R.string.client_rejected),
             listener = object : OpalCastClient.Listener {
                 override fun onWaitingForApproval() {
-                    runOnUiThread {
+                    updateSession {
                         chrome.overlaySubtitle.text = getString(R.string.viewer_waiting_approval)
                     }
                 }
@@ -457,7 +472,7 @@ class CastViewerActivity : Activity() {
                 override fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String) {
                     val resolvedName = peerName.ifBlank { targetLabel }
                     if (usbAdbFingerprint.isEmpty()) ReceiverPrefs.recordRecentPeer(this@CastViewerActivity, targetHost, targetPort, resolvedName)
-                    runOnUiThread {
+                    updateSession {
                         this@CastViewerActivity.peerName = resolvedName
                         connected = true
                         refreshPerformanceHud()
@@ -470,11 +485,11 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onAppListReceived(apps: List<OpalCastClient.RemoteAppEntry>) {
-                    runOnUiThread { remoteApps = apps }
+                    updateSession { remoteApps = apps }
                 }
 
                 override fun onRemoteImeRequest(show: Boolean, inputType: Int) {
-                    runOnUiThread {
+                    updateSession {
                         if (show) {
                             val elapsed = if (lastTouchDownUptimeMs > 0L) {
                                 (SystemClock.uptimeMillis() - lastTouchDownUptimeMs).coerceAtLeast(0L)
@@ -500,7 +515,7 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onRemoteMicState(active: Boolean, supported: Boolean, message: String) {
-                    runOnUiThread {
+                    updateSession {
                         if (!active) {
                             stopLocalMicCaptureOnly()
                             micEnabled = false
@@ -513,7 +528,7 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onRemoteCameraState(active: Boolean, supported: Boolean, rootRequired: Boolean, message: String, facing: String) {
-                    runOnUiThread {
+                    updateSession {
                         if (!active) {
                             stopLocalCameraCaptureOnly()
                             cameraEnabled = false
@@ -533,14 +548,14 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onRemoteBlackoutChanged(blackout: Boolean) {
-                    runOnUiThread {
+                    updateSession {
                         remoteBlackout = blackout
                         refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
                     }
                 }
 
                 override fun onRemoteFullscreenChanged(windowTitle: String) {
-                    runOnUiThread {
+                    updateSession {
                         val entered = remoteFullscreenTitle.isEmpty() && windowTitle.isNotEmpty()
                         remoteFullscreenTitle = windowTitle
                         if (windowTitle.isNotEmpty()) {
@@ -555,7 +570,7 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onDisplayModeChanged(displayMode: Int) {
-                    runOnUiThread {
+                    updateSession {
                         this@CastViewerActivity.displayMode = displayMode
                         updateStatusLabel()
                         refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
@@ -563,7 +578,7 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onVideoSizeChanged(width: Int, height: Int, fps: Int) {
-                    runOnUiThread {
+                    updateSession {
                         videoW = width.coerceAtLeast(2)
                         videoH = height.coerceAtLeast(2)
                         videoFps = fps
@@ -574,7 +589,8 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onError(message: String) {
-                    runOnUiThread {
+                    updateSession {
+                        chrome.resetSecondaryControls()
                         chrome.overlayTitle.text = getString(R.string.viewer_error_title)
                         chrome.overlaySubtitle.text = message
                         chrome.overlayRetryBtn.visibility = View.VISIBLE
@@ -583,14 +599,15 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onDisconnected(reason: String) {
-                    runOnUiThread {
+                    updateSession {
                         if (usbAdbFingerprint.isNotEmpty()) {
                             if (!isFinishing && !isDestroyed) {
                                 Toast.makeText(this@CastViewerActivity, R.string.viewer_disconnected_title, Toast.LENGTH_SHORT).show()
                                 finish()
                             }
-                            return@runOnUiThread
+                            return@updateSession
                         }
+                        chrome.resetSecondaryControls()
                         connected = false
                         refreshPerformanceHud()
                         heldForwardedKeyCodes.clear()
@@ -645,6 +662,9 @@ class CastViewerActivity : Activity() {
     }
 
     private fun refreshToolbarStates(imeVis: Boolean) {
+        chrome.performanceBtn.isSelected = performanceEnabled
+        chrome.performanceBtn.setAction(getString(R.string.workspace_performance) + " · " +
+            getString(if (performanceEnabled) R.string.common_on else R.string.common_off), CastToolbarGlyph.PERFORMANCE)
         CastViewerToolbarHelper.refreshToolbarStates(
             activity = this,
             chrome = chrome,
@@ -800,7 +820,19 @@ class CastViewerActivity : Activity() {
         }
     }
 
+    private fun panelOpen() = ::chrome.isInitialized && chrome.panel.visibility == View.VISIBLE
+
+    private fun closeLocalPanel(): Boolean {
+        if (!panelOpen()) return false
+        if (chrome.bitratePickerBar.visibility == View.VISIBLE) {
+            chrome.bitratePickerBar.visibility = View.GONE
+            if (!chrome.bitrateBtn.isInTouchMode) chrome.bitrateBtn.requestFocus()
+        } else chrome.resetSecondaryControls()
+        return true
+    }
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (panelOpen()) return true
         val c = client
         if (connected && c != null && c.isMouseMotion(event) &&
             (AndroidApiCompat.isMouseButtonPress(event) || AndroidApiCompat.isMouseButtonRelease(event))
@@ -812,7 +844,24 @@ class CastViewerActivity : Activity() {
         return super.onGenericMotionEvent(event)
     }
 
+    private var localBackKey = KeyEvent.KEYCODE_UNKNOWN
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (localBackKey != KeyEvent.KEYCODE_UNKNOWN && event.keyCode == localBackKey) {
+            if (event.action == KeyEvent.ACTION_UP) localBackKey = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        if (panelOpen()) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    localBackKey = event.keyCode
+                    closeLocalPanel()
+                }
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (::chrome.isInitialized && (toolbarOwnsFocus() || chrome.collapsedHandle.hasFocus())) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && toolbarExpanded) setToolbarExpanded(false)

@@ -269,6 +269,29 @@ public class HostScreenWakeMonitorTest {
         assertTrue(devices.get(0).isVolumeKey);
     }
 
+    @Test
+    public void sysfsFallbackFindsInternalVolumeAndTouchWithoutExternalUsb() throws Exception {
+        Path root = Files.createTempDirectory("opal-wake-capabilities");
+        try {
+            for (int n = 1; n <= 3; n++) {
+                Path dev = root.resolve("event" + n + "/device");
+                Files.createDirectories(dev.resolve("id"));
+                Files.createDirectories(dev.resolve("capabilities"));
+                writeUtf8(dev.resolve("id/bustype").toFile(), n == 3 ? "0003\n" : "0019\n");
+                writeUtf8(dev.resolve("name").toFile(), n == 2 ? "internal touch\n" : "keys\n");
+                writeUtf8(dev.resolve("capabilities/key").toFile(), n == 2 ? "0\n" : "c000000000000 0\n");
+                writeUtf8(dev.resolve("capabilities/abs").toFile(), n == 2 ? "60000000000000\n" : "0\n");
+            }
+            List<HostScreenWakeMonitor.DeviceSpec> devices = HostScreenWakeMonitor.discoverSysfsWakeDevices(root.toFile(), 64);
+            assertEquals(2, devices.size());
+            assertTrue(devices.stream().anyMatch(d -> d.path.endsWith("event1") && d.isVolumeKey));
+            assertTrue(devices.stream().anyMatch(d -> d.path.endsWith("event2") && d.isTouch));
+            assertFalse(devices.stream().anyMatch(d -> d.path.endsWith("event3")));
+            assertTrue(HostScreenWakeMonitor.hasCapability("c0000 0 0 0", 0x72, 32));
+            assertFalse(HostScreenWakeMonitor.hasCapability("invalid", 0, 64));
+        } finally { deleteRecursively(root.toFile()); }
+    }
+
     private static void writeUtf8(File file, String content) throws Exception {
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(content.getBytes(StandardCharsets.UTF_8));

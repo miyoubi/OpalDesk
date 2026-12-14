@@ -763,13 +763,24 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         try {
             switch (op) {
                 case 1: {
+                    if (!io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged()) {
+                        System.err.println("OPALDESK_GAMESTREAM_ENABLE_FAILED plugin_unavailable");
+                        return "plugin_unavailable";
+                    }
+                    if (gameStreamHost.active()) return gameStreamHost.isEnabled() ? "" : "session_busy";
                     GameStreamLanDiscovery.Endpoint endpoint = null;
                     for (int attempt = 0; attempt < 4 && endpoint == null; attempt++) {
-                        endpoint = GameStreamLanDiscovery.selectEndpoint();
+                        endpoint = GameStreamLanDiscovery.selectEndpoint(services.context);
                         if (endpoint == null) android.os.SystemClock.sleep(150);
                     }
-                    if (endpoint == null) return "lan_unavailable";
-                    return gameStreamHost.enable(endpoint.address, endpoint.prefix) ? "" : "unavailable";
+                    if (endpoint == null) {
+                        System.err.println("OPALDESK_GAMESTREAM_ENABLE_FAILED lan_unavailable");
+                        return "lan_unavailable";
+                    }
+                    boolean enabled = gameStreamHost.enable(endpoint.address, endpoint.prefix);
+                    System.out.println("OPALDESK_GAMESTREAM_ENABLE_RESULT enabled=" + enabled
+                            + " discovered=" + gameStreamHost.discovered());
+                    return enabled ? "" : "unavailable";
                 }
                 case 2: gameStreamHost.disable(); return "";
                 case 3: return gameStreamHost.approve(id, pin) ? "" : "expired";
@@ -923,7 +934,10 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public void disconnectDesktopSession(String reason) {
-        if ("helper_process_died".equals(reason)) gameStreamHost.disable();
+        if ("helper_process_died".equals(reason)) {
+            if (gameStreamHost.isEnabled()) System.out.println("OPALDESK_GAMESTREAM_DISABLED reason=helper_process_died");
+            gameStreamHost.disable();
+        }
         projectionSessions.disconnect(3000);
         int sid = desktopSessionId;
         if (sid > 0) {

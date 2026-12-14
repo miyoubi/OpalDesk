@@ -3,11 +3,14 @@ package io.github.lengsukq.opaldesk.extensions.carplay
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.usb.UsbAccessory
 import android.net.Network
 import android.os.ParcelFileDescriptor
 import com.mcarplay.app.airplay.TimingServer
 import com.mcarplay.app.iap2.Iap2SenderSession
+import com.mcarplay.app.iap2.AutoAccessoryAuthenticator
+import com.mcarplay.app.iap2.AccessoryIdentityException
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionConnector
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionConnector.State
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionPairStore
@@ -27,17 +30,29 @@ class CarPlayConnector : ProjectionConnector {
     private lateinit var host:ProjectionConnector.Host
     private lateinit var settings:Map<String,String>
     private lateinit var pairs:ProjectionPairStore
+    private lateinit var accessoryPins:ProjectionPairStore
+    private lateinit var identities:ProjectionPairStore
+    private lateinit var iap2History:SharedPreferences
     private lateinit var identity:String
     private val workers = ScheduledThreadPoolExecutor(4)
     private val closed = AtomicBoolean()
     private val generation = AtomicLong()
+    private val stateLock = Any()
     private val joining = AtomicBoolean()
     private val joined = AtomicBoolean()
     private val selected = AtomicBoolean()
     private val owned = CopyOnWriteArrayList<AutoCloseable>()
     private val code = CompletableFuture<CharArray>()
+    private val awaitingAirPlayCode = AtomicBoolean()
+    private val trustDecision = CompletableFuture<Boolean>()
+    private val pendingTrust = AtomicReference<String?>(null)
+    @Volatile private var verifiedAccessoryPin:ByteArray? = null
+    private val storedAirPlay = AtomicReference<ByteArray?>(null)
+    @Volatile private var receiverLabel = "CarPlay"
+    @Volatile private var discovery: CarPlayDiscovery? = null
     private val devices = ConcurrentHashMap<String,BluetoothDevice>()
     private val invitationPort = CompletableFuture<Int>()
+    private val wiredCandidate = AtomicReference<Pair<Network,ProjectionTransport>?>(null)
     @Volatile private var record = ""
     @Volatile private var streaming = false
 
@@ -47,6 +62,9 @@ class CarPlayConnector : ProjectionConnector {
         this.host = host
         this.settings = settings
         pairs = ProjectionPairStore(context,"carplay")
+        accessoryPins = ProjectionPairStore(context,"carplaytrust")
+        identities = ProjectionPairStore(context,"carplayidentity")
+        iap2History = context.getSharedPreferences("carplay-iap2",Context.MODE_PRIVATE)
         val prefs = context.getSharedPreferences("carplay-client",Context.MODE_PRIVATE)
         identity = prefs.getString("id",null) ?: run {
             val bytes = ByteArray(6).also(SecureRandom()::nextBytes)
@@ -56,18 +74,38 @@ class CarPlayConnector : ProjectionConnector {
             value
         }
     }
+
+    // Only a valid challenge signature from the selected bonded device reaches this prompt.
+    // Bind approval to a fresh attempt, the exact certificate, and the selected device.
+    private fun confirmAccessory(fingerprint:ByteArray):Boolean {
+        if (closed.get()) return false
+        val token = "trust:" + UUID.randomUUID().toString().replace("-", "") + ":" +
+            fingerprint.joinToString("") { "%02x".format(Locale.ROOT,it.toInt() and 255) } + ":" + receiverLabel
+        if (!pendingTrust.compareAndSet(null,token)) return false
+        state(State.PAIRING,token)
+        return try {
+            val accepted = trustDecision.get(30,TimeUnit.SECONDS) && !closed.get()
+            if (accepted) state(State.AUTHENTICATING,"iAP2",60)
+            accepted
+        } catch (_:TimeoutException) { throw AccessoryIdentityException("timeout_PAIRING") }
+        catch (_:Exception) { false }
+        finally { pendingTrust.compareAndSet(token,null) }
+    }
     private fun <T:AutoCloseable> own(item:T):T {
         owned.add(item)
         if (closed.get()) { item.close(); error("Session ended") }
         return item
     }
-    private fun state(next:State, detail:String="", timeout:Long=0) {
-        if (closed.get()) return
+    private fun state(next:State, detail:String="", timeout:Long=0) = synchronized(stateLock) {
+        if (closed.get()) return@synchronized
         val token = generation.incrementAndGet()
         host.state(next,detail)
         if (timeout > 0) workers.schedule({
-            if (generation.get() == token) fail(if (detail == "USB") "usb_network" else "timeout_" + next.name)
+            synchronized(stateLock) {
+                if (!closed.get() && generation.get() == token) fail(if (detail == "USB") "usb_network" else "timeout_" + next.name)
+            }
         },timeout,TimeUnit.SECONDS)
+        Unit
     }
     private fun task(stage:String,work:()->Unit) {
         if (closed.get()) return
@@ -75,6 +113,7 @@ class CarPlayConnector : ProjectionConnector {
             workers.execute {
                 if (closed.get()) return@execute
                 try { work() }
+                catch (failure:AccessoryIdentityException) { fail(failure.reason) }
                 catch (_:Exception) { fail(stage) }
                 catch (_:LinkageError) { fail("plugin_api") }
             }
@@ -84,28 +123,67 @@ class CarPlayConnector : ProjectionConnector {
         val adapter = context.getSystemService(BluetoothManager::class.java).adapter
         check(adapter.isEnabled)
         state(State.SCANNING,timeout=90)
-        for (device in adapter.bondedDevices.take(128)) {
+        val zh = context.resources.configuration.locales[0].language == "zh"
+        fun report(device: BluetoothDevice, bonded: Boolean) {
+            if (selected.get() || closed.get() || (devices.size >= 128 && !devices.containsKey(device.address))) return
+            val suffix = if (bonded) "" else if (zh) " · 请先在系统蓝牙配对" else " · Pair in Bluetooth settings"
             devices[device.address] = device
-            host.device(device.address,(device.name ?: "CarPlay").take(48) + " · " + device.address.takeLast(5))
+            host.device(device.address, (device.name ?: "CarPlay").take(48) + " · " + device.address.takeLast(5) + suffix)
         }
-        if (devices.isEmpty()) fail("bond_required")
+        val inquiry = own(CarPlayDiscovery(context, adapter, ::report))
+        discovery = inquiry
+        val searching = runCatching { inquiry.start() }.getOrDefault(false)
+        adapter.bondedDevices.take(128).forEach { report(it, true) }
+        if (!searching && devices.isEmpty()) fail("bond_required")
     }
-    override fun remembered(id:String) = pairs.has(id)
-    override fun forget(id:String) { if (!selected.get()) pairs.forget(id) }
+    override fun remembered(id:String) = identities.has(id) || pairs.has(id) || accessoryPins.has(id)
+    override fun forget(id:String) = synchronized(stateLock) {
+        if (!selected.get()) { identities.forget(id); pairs.forget(id); accessoryPins.forget(id); iap2History.edit().remove(id).apply() }
+    }
     override fun select(id:String) = task("iap2") {
-        if (!selected.compareAndSet(false,true)) return@task
+        if (!synchronized(stateLock) { !closed.get() && selected.compareAndSet(false,true) }) return@task
         if (id.startsWith("usb/") && record == id) {
-            joinWired(id.removePrefix("usb/"))
+            val candidate = wiredCandidate.getAndSet(null)
+            if (candidate != null) task("airplay") { start(candidate.first,candidate.second) }
+            else joinWired(id.removePrefix("usb/"))
             return@task
         }
+        discovery?.close()
         val device = checkNotNull(devices[id])
-        val fingerprint = runCatching { AirPlayCredentials.fingerprint(settings["accessory_pin"].orEmpty()) }
+        if (device.bondState != BluetoothDevice.BOND_BONDED) { fail("bond_required"); return@task }
+        val manualPeer = settings["accessory_peer"].orEmpty().trim()
+        val manualPin = settings["accessory_pin"].orEmpty().trim()
+        if (manualPin.isNotEmpty() && manualPeer.isNotEmpty() && !manualPeer.matches(Regex("[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}"))) {
+            fail("certificate_peer"); return@task
+        }
+        val configured = manualPin.takeIf { manualPeer.isEmpty() || manualPeer.equals(id,true) }.orEmpty()
+        val fingerprint = if (configured.isEmpty()) null else runCatching { AirPlayCredentials.fingerprint(configured) }
             .getOrElse { fail("certificate_required"); return@task }
+        val saved = runCatching { identities.read(id)?.let(CarPlayPeerIdentity::decode) }.getOrElse { fail("saved_pair"); return@task }
+        val remembered = saved?.pin ?: runCatching { accessoryPins.read(id) }.getOrElse { fail("saved_pair"); return@task }
+        val airPlay = saved?.airPlay ?: runCatching { pairs.read(id) }.getOrElse { fail("saved_pair"); return@task }
+        synchronized(stateLock) {
+            if (closed.get()) { airPlay?.fill(0); return@task }
+            storedAirPlay.set(airPlay)
+        }
+        if (remembered != null && remembered.size != 32) { fail("saved_pair"); return@task }
+        receiverLabel = (device.name.orEmpty().filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            .map { if (it.isWhitespace()) ' ' else it }.joinToString("").take(40).trim().ifBlank { "CarPlay" }) + " · " + id.takeLast(5)
         record = id
         state(State.AUTHENTICATING,"iAP2",95)
         val socket = bluetooth(device)
-        val link = own(CarPlayBluetoothLink.begin(socket,device,!pairs.has(id),fingerprint,
-            settings["algorithm"] ?: "SHA256withECDSA",identity,"OpalDesk",::wifi,::endpoint))
+        val trust = AutoAccessoryAuthenticator(fingerprint,remembered,
+            if (fingerprint != null) settings["algorithm"] ?: "auto" else "auto",
+            approveFirstUse = ::confirmAccessory,
+            onVerified = { verifiedAccessoryPin = it })
+        // As in upstream Iap2Pairings, role follows successful iAP2 history, not RFCOMM direction.
+        val previouslyIdentified = iap2History.getBoolean(id,false) || saved != null || remembered != null || airPlay != null
+        val link = own(CarPlayBluetoothLink.begin(socket,device,!previouslyIdentified,trust,
+            identity,"OpalDesk",::wifi,::endpoint))
+        synchronized(stateLock) {
+            if (closed.get()) return@task
+            iap2History.edit().putBoolean(id,true).apply()
+        }
         endpoint(link.endpoint())
         workers.scheduleWithFixedDelay({
             if (!closed.get() && !link.isAlive) fail("link_lost")
@@ -164,9 +242,8 @@ class CarPlayConnector : ProjectionConnector {
     override fun connectUsb(accessory:UsbAccessory,device:ParcelFileDescriptor) { device.close(); fail("usb_network") }
     override fun wired() = task("usb_network") {
         val address = settings["wired_peer"].orEmpty().trim()
-        if (address.isEmpty()) { fail("wired_address"); return@task }
         record = "usb/$address"
-        if (pairs.has(record)) {
+        if (address.isNotEmpty() && pairs.has(record)) {
             state(State.SCANNING,timeout=60)
             host.device(record,"USB · $address")
         } else joinWired(address)
@@ -179,12 +256,25 @@ class CarPlayConnector : ProjectionConnector {
     private val lease = object:ProjectionConnector.NetworkLease {
         override fun connected(transport:ProjectionTransport) = fail("network_required")
         override fun connectedOn(network:Network,transport:ProjectionTransport) {
-            if (joined.compareAndSet(false,true)) task("airplay") { start(network,transport) }
+            if (!joined.compareAndSet(false,true) || closed.get()) return
+            if (record == "usb/") {
+                val address = transport.peer().hostAddress?.substringBefore('%') ?: return fail("usb_network")
+                record = "usb/$address"
+                wiredCandidate.set(network to transport)
+                state(State.SCANNING,timeout=60)
+                host.device(record,"USB · $address")
+            } else task("airplay") { start(network,transport) }
         }
         override fun lost() = fail("network_lost")
     }
     override fun pair(pin:String) {
-        if (pin.matches(Regex("[0-9]{4,16}"))) code.complete(pin.toCharArray())
+        if (closed.get()) return
+        val pending = pendingTrust.get()
+        if (pending != null) {
+            if (pin == pending) trustDecision.complete(true)
+            return
+        }
+        if (awaitingAirPlayCode.get() && pin.matches(Regex("[0-9]{4,16}"))) code.complete(pin.toCharArray())
     }
 
     private fun start(network:Network,transport:ProjectionTransport) {
@@ -195,16 +285,35 @@ class CarPlayConnector : ProjectionConnector {
         check(!closed.get())
         val port = invitationPort.getNow(0).takeIf { it != 0 } ?: invites.port ?: settings["airplay_port"]?.toIntOrNull() ?: 5000
         require(port in 1024..65535)
-        val stored = pairs.read(record)
-        val entered = if (stored == null) {
-            state(State.PAIRING,"AirPlay",120)
-            code.get(120,TimeUnit.SECONDS)
-        } else null
         state(State.AUTHENTICATING,"AirPlay",35)
         val channel = own(AirPlayRtspSession(transport.connect(port),5000))
+        val stored = if (record.startsWith("usb/")) pairs.read(record) else storedAirPlay.getAndSet(null)
         val credentials = AirPlayCredentials.load(stored)
-        val verified = credentials.verify(channel,identity,entered) { !closed.get() }
-        try { if (stored == null) pairs.save(record,verified) } finally { verified.fill(0) }
+        val verified = credentials.verifyWithCode(channel,identity,{
+            check(!closed.get())
+            awaitingAirPlayCode.set(true)
+            state(State.PAIRING,"AirPlay")
+            try {
+                val entered = code.get(120,TimeUnit.SECONDS)
+                state(State.AUTHENTICATING,"AirPlay",35)
+                entered
+            } catch (_:TimeoutException) { throw AccessoryIdentityException("timeout_PAIRING") }
+            catch (e:Exception) { throw java.io.IOException("pairing confirmation ended",e) }
+            finally { awaitingAirPlayCode.set(false) }
+        }) { !closed.get() }
+        try {
+            // Persist the accessory identity only after both iAP2 proof and AirPlay pair-verify.
+            synchronized(stateLock) {
+                check(!closed.get())
+                if (!record.startsWith("usb/")) {
+                    val combined = CarPlayPeerIdentity.encode(checkNotNull(verifiedAccessoryPin),verified)
+                    try { identities.save(record,combined) } finally { combined.fill(0) }
+                    // Remove legacy records only after the atomic replacement succeeded.
+                    pairs.forget(record)
+                    accessoryPins.forget(record)
+                } else if (stored == null) pairs.save(record,verified)
+            }
+        } finally { verified.fill(0) }
         state(State.NEGOTIATING,"AirPlay",45)
         fun udp():DatagramSocket {
             val socket = own(DatagramSocket(null))
@@ -231,10 +340,17 @@ class CarPlayConnector : ProjectionConnector {
     private fun fail(reason:String) = finish(State.FAILED,reason)
     override fun close() = finish(State.CLOSED,"")
     private fun finish(result:State,detail:String) {
-        if (!closed.compareAndSet(false,true)) return
+        synchronized(stateLock) {
+            if (!closed.compareAndSet(false,true)) return
+            generation.incrementAndGet()
+        }
         workers.shutdownNow()
         code.thenAccept { it.fill(0.toChar()) }
         code.cancel(false)
+        trustDecision.complete(false)
+        pendingTrust.set(null)
+        wiredCandidate.set(null)
+        storedAirPlay.getAndSet(null)?.fill(0)
         if (::host.isInitialized) host.state(result,detail)
         Thread({
             owned.reversed().forEach { runCatching { it.close() } }

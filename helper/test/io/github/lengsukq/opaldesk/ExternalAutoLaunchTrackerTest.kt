@@ -9,12 +9,15 @@ import org.junit.Test
 class ExternalAutoLaunchTrackerTest {
     @Test
     fun failedLaunchRetriesAreBoundedAndStaleCallbacksCannotCancelNewLaunch() {
-        val tracker = ExternalAutoLaunchTracker()
+        var now = 0L
+        val tracker = ExternalAutoLaunchTracker { now }
         repeat(3) {
             val token = tracker.beginLaunch(22, false)
             assertTrue(token > 0)
             assertTrue(tracker.failLaunch(22, token))
             assertFalse(tracker.failLaunch(22, token))
+            assertFalse(tracker.shouldAutoProject(22, true))
+            now += ExternalAutoLaunchTracker.RETRY_DELAY_MS
         }
         assertFalse(tracker.shouldAutoProject(22, true))
         val manual = tracker.beginLaunch(22, true)
@@ -24,7 +27,30 @@ class ExternalAutoLaunchTrackerTest {
         assertTrue(fallback > manual)
         assertFalse(tracker.failLaunch(22, manual))
         assertTrue(tracker.failLaunch(22, fallback))
+        now += ExternalAutoLaunchTracker.RETRY_DELAY_MS
         assertTrue(tracker.shouldAutoProject(22, true))
+    }
+
+    @Test
+    fun manualTapsCannotReplacePendingReservationOrResetAutomaticFailureBudget() {
+        var now = 0L
+        val tracker = ExternalAutoLaunchTracker { now }
+        repeat(3) {
+            val token = tracker.beginLaunch(38, true)
+            assertTrue(token > 0)
+            assertEquals(-1L, tracker.beginLaunch(38, true))
+            assertEquals(-1L, tracker.beginLaunch(39, true))
+            assertTrue(tracker.isPending(38, token))
+            assertTrue(tracker.failLaunch(38, token))
+            now += ExternalAutoLaunchTracker.RETRY_DELAY_MS
+        }
+        assertFalse(tracker.shouldAutoProject(38, true))
+        val other = tracker.beginLaunch(39, false)
+        assertTrue(tracker.failLaunch(39, other))
+        now += ExternalAutoLaunchTracker.RETRY_DELAY_MS
+        assertFalse(tracker.shouldAutoProject(38, true))
+        tracker.onDisplayRemoved(38)
+        assertTrue(tracker.shouldAutoProject(38, true))
     }
 
     @Test

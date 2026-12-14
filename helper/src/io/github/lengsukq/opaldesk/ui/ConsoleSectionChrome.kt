@@ -147,6 +147,29 @@ class ConsoleNavigationController(
 ) {
     var selectedTab by mutableIntStateOf(initialTab.coerceIn(0, 4))
 
+    internal var settingsPage by mutableStateOf<ConsoleSettingsPage?>(null)
+    internal var returnToSettings by mutableStateOf(false)
+
+    internal fun openSettingsLink(tab: Int, key: String) {
+        returnToSettings = tab != 2
+        if (tab == 2) {
+            // A category opens at its header. Only a search or deep link should scroll past it.
+            settingsHome()
+            settingsPage = ConsoleSettingsPage.forSection(key)
+            setExpanded(key, true)
+        } else {
+            jumpToSection(tab, key)
+        }
+    }
+
+    internal fun settingsHome() {
+        activeJumpJob?.cancel()
+        highlightedSectionKey = null
+        settingsPage = null
+        returnToSettings = false
+        selectedTab = 2
+    }
+
     var expandedSections by mutableStateOf<Set<String>>(emptySet())
         private set
 
@@ -199,6 +222,7 @@ class ConsoleNavigationController(
      */
     fun jumpToSection(tabIndex: Int, sectionKey: String) {
         val targetTab = tabIndex.coerceIn(0, 4)
+        if (targetTab == 2) settingsPage = ConsoleSettingsPage.forSection(sectionKey)
         selectedTab = targetTab
         setExpanded(sectionKey, true)
         activeJumpJob?.cancel()

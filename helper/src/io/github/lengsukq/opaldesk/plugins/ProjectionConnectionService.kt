@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.plugins
 
 import android.app.*
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import android.content.*
 import android.hardware.usb.*
 import android.net.*
@@ -30,18 +31,27 @@ class ProjectionConnectionService : Service() {
         internal val status = MutableStateFlow(ProjectionStatus())
         private var current:Attempt? = null
         private const val STOP = "projection.stop"
-        internal fun start(ctx:Context,id:Id,version:Long,usb:Boolean) {
+        internal fun start(ctx:Context,id:Id,version:Long,usb:Boolean,peer:String? = null) {
             if (status.value.active) return
             status.value = ProjectionStatus(id,State.JOINING)
             try {
                 ctx.startForegroundService(Intent(ctx,ProjectionConnectionService::class.java)
-                    .putExtra("id",id.value).putExtra("version",version).putExtra("usb",usb))
-            } catch (_:RuntimeException) { status.value = ProjectionStatus(id,State.FAILED,"permission") }
+                    .putExtra("id",id.value).putExtra("version",version).putExtra("usb",usb).putExtra("peer",peer))
+            } catch (failure:RuntimeException) {
+                OpalLogStore.w("Projection", "${id.value} start=${failure.javaClass.simpleName}")
+                status.value = ProjectionStatus(id,State.FAILED,"permission")
+            }
         }
         internal fun select(device:String) { current?.choose(device) }
         internal fun remembered(device:String) = current?.connector?.remembered(device) == true
         internal fun forget(device:String) { current?.connector?.forget(device) }
-        internal fun pair(pin:String) { current?.connector?.pair(pin) }
+        internal fun pair(pin:String) {
+            val snapshot = status.value
+            if (snapshot.state != State.PAIRING) return
+            if (snapshot.detail.startsWith("trust:") && pin != snapshot.detail) return
+            if (!snapshot.detail.startsWith("trust:") && pin.startsWith("trust:")) return
+            current?.connector?.pair(pin)
+        }
         internal fun stop() { current?.cancel() }
     }
 
@@ -51,7 +61,7 @@ class ProjectionConnectionService : Service() {
         if (current != null) return START_NOT_STICKY
         val id = Id.fromValue(intent?.getStringExtra("id"))
         if (intent == null || id?.connector == null) { stopSelf(); return START_NOT_STICKY }
-        val attempt = Attempt(id,intent.getLongExtra("version",0))
+        val attempt = Attempt(id,intent.getLongExtra("version",0),intent.getStringExtra("peer"))
         current = attempt
         try {
             val action = PendingIntent.getService(this,0,Intent(this,javaClass).setAction(STOP),PendingIntent.FLAG_IMMUTABLE)
@@ -75,7 +85,7 @@ class ProjectionConnectionService : Service() {
         super.onDestroy()
     }
 
-    private inner class Attempt(val id:Id,val version:Long, private val retryPeer:String? = null,
+    private inner class Attempt(val id:Id,val version:Long, private val preferredPeer:String? = null,
                                 private val retries:Int = 0) : ProjectionConnector.Host {
         val service get() = this@ProjectionConnectionService
         private val main = Handler(Looper.getMainLooper())
@@ -96,15 +106,18 @@ class ProjectionConnectionService : Service() {
 
         fun choose(device: String) {
             if (closed.get() || selected != null) return
+            OpalLogStore.i("Projection", "${id.value} select candidates=${status.value.devices.size}")
             selected = device
             connector?.select(device)
         }
 
         fun start(usb:Boolean) {
+            OpalLogStore.i("Projection", "${id.value} version=$version usb=$usb retry=$retries preferred=${preferredPeer != null}")
             wired = usb
             scope.launch {
                 try {
                     val plugin = withContext(Dispatchers.IO) {
+                        if (usb) OpalLogStore.i("Projection", "request ${vehicleUsb(applicationContext)}")
                         val loader = verifiedPluginLoader(id,version,BridgeClient.connectorBytes(id,version),
                             ProjectionConnector::class.java.classLoader!!)
                         val entry = Class.forName(checkNotNull(id.connector),false,loader)
@@ -123,22 +136,30 @@ class ProjectionConnectionService : Service() {
                         else -> accessory(plugin)
                     }
                 } catch (_:ClassNotFoundException) { finish(State.FAILED,"plugin_api") }
-                catch (_:Exception) { finish(State.FAILED,"plugin_or_device") }
+                catch (failure:Exception) {
+                    OpalLogStore.w("Projection", "${id.value} load=${failure.javaClass.simpleName}")
+                    finish(State.FAILED,"plugin_or_device")
+                }
                 catch (_:LinkageError) { finish(State.FAILED,"plugin_api") }
             }
         }
 
         private fun accessory(plugin:ProjectionConnector) {
             val manager = getSystemService(UsbManager::class.java)
-            val selected = manager.accessoryList?.singleOrNull { plugin.accepts(it) }
-                ?: return finish(State.FAILED,"usb_not_found")
+            val accessories = manager.accessoryList.orEmpty()
+            val matches = accessories.filter { plugin.accepts(it) }
+            OpalLogStore.i("Projection", "usb accessories=${accessories.size} matches=${matches.size}")
+            val selected = matches.singleOrNull() ?: return finish(State.FAILED,
+                if (accessories.isEmpty()) "usb_not_found" else "usb_mismatch")
             val action = packageName + ".projection.USB." + java.util.UUID.randomUUID()
             val opened = AtomicBoolean()
             fun open() {
                 if (closed.get() || !opened.compareAndSet(false,true)) return
                 try {
-                    check(manager.hasPermission(selected))
-                    plugin.connectUsb(selected,checkNotNull(manager.openAccessory(selected)))
+                    if (!manager.hasPermission(selected)) return finish(State.FAILED,"usb_permission")
+                    val descriptor = manager.openAccessory(selected) ?: return finish(State.FAILED,"usb_open")
+                    OpalLogStore.i("Projection", "usb accessory opened")
+                    plugin.connectUsb(selected,descriptor)
                 } catch (_:Exception) { finish(State.FAILED,"usb_permission") }
             }
             val listener = object:BroadcastReceiver() {
@@ -224,7 +245,7 @@ class ProjectionConnectionService : Service() {
                 if (!closed.get() && status.value.state == State.SCANNING) {
                     val old = status.value
                     status.value = old.copy(devices = old.devices + (id to label))
-                    if (retryPeer == id) choose(id)
+                    if (preferredPeer == id) choose(id)
                 }
             }
         }
@@ -232,8 +253,11 @@ class ProjectionConnectionService : Service() {
             if (state == State.FAILED || state == State.CLOSED) finish(state,detail)
             else main.post {
                 if (!closed.get()) {
+                    val stage = detail.takeIf { it in setOf("GATT", "Wi-Fi", "USB", "iAP2", "AirPlay") }.orEmpty()
+                    OpalLogStore.i("Projection", "${id.value} state=$state stage=$stage")
                     if (state == State.STREAMING) streamed = true
-                    status.value = ProjectionStatus(id,state,detail.take(80))
+                    val limit = if (id == Id.CARPLAY && state == State.PAIRING && detail.startsWith("trust:")) 160 else 80
+                    status.value = ProjectionStatus(id,state,detail.take(limit))
                 }
             }
         }
@@ -244,6 +268,8 @@ class ProjectionConnectionService : Service() {
         fun finish(state:State,detail:String) {
             if (!closed.compareAndSet(false,true)) return
             main.post {
+                val code = detail.takeIf { state == State.FAILED && it.matches(Regex("[a-zA-Z_][a-zA-Z_0-9]{0,47}")) }.orEmpty()
+                OpalLogStore.i("Projection", "${id.value} end=$state code=$code devices=${status.value.devices.size}")
                 scope.cancel()
                 main.removeCallbacksAndMessages(null)
                 direct?.close()
@@ -253,7 +279,7 @@ class ProjectionConnectionService : Service() {
                 connector?.let { Thread({ it.close() },"Projection-close").start() }
                 if (current === this) {
                     if (!cancelled && retryAllowed(streamed,retries,state,detail)) {
-                        val next = Attempt(id, version, selected ?: retryPeer, retries + 1)
+                        val next = Attempt(id, version, selected ?: preferredPeer, retries + 1)
                         current = next
                         status.value = ProjectionStatus(id,State.JOINING,"↻ ${retries + 1}/2")
                         next.main.postDelayed({ if (!next.closed.get()) next.start(wired) }, 2500L shl retries)

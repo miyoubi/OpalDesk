@@ -20,7 +20,8 @@ import java.util.Locale
 
 @Composable
 internal fun TrackpadTopBar(label: String, summary: String, connected: Boolean, mode: TrackpadMode,
-    airAvailable: Boolean, short: Boolean, onMode: (TrackpadMode) -> Unit, onSettings: () -> Unit) {
+    airAvailable: Boolean, short: Boolean, onMode: (TrackpadMode) -> Unit, onSettings: () -> Unit,
+    onConsole: () -> Unit) {
     val modes: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             OpalButton(stringResource(R.string.air_mouse_back_trackpad), modifier = Modifier.weight(1f),
@@ -42,12 +43,14 @@ internal fun TrackpadTopBar(label: String, summary: String, connected: Boolean, 
             identity(Modifier.weight(1f))
             modes(Modifier.weight(1.2f))
             OpalButton(stringResource(R.string.trackpad_control_settings), compact = true, filled = false, onClick = onSettings)
+            OpalButton(stringResource(R.string.trackpad_local_settings), compact = true, filled = false, onClick = onConsole)
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 identity(Modifier.weight(1f))
                 OpalButton(stringResource(R.string.trackpad_control_settings), compact = true, filled = false, onClick = onSettings)
+                OpalButton(stringResource(R.string.trackpad_local_settings), compact = true, filled = false, onClick = onConsole)
             }
             modes(Modifier.fillMaxWidth())
         }
@@ -118,7 +121,7 @@ internal fun TrackpadSettingsPanel(
             }
             TrackpadSettingsGroup(stringResource(R.string.trackpad_session_actions)) {
                 OpalButton(stringResource(R.string.trackpad_dim_mode), modifier = Modifier.fillMaxWidth(), filled = false, onClick = onDim)
-                OpalButton(stringResource(R.string.taskbar_cc_console), modifier = Modifier.fillMaxWidth(), filled = false, onClick = onConsole)
+                OpalButton(stringResource(R.string.trackpad_local_settings), modifier = Modifier.fillMaxWidth(), filled = false, onClick = onConsole)
                 if (onLocal != null) OpalButton(stringResource(R.string.trackpad_switch_local), modifier = Modifier.fillMaxWidth(), filled = false, onClick = onLocal)
                 OpalButton(exitLabel, modifier = Modifier.fillMaxWidth(), filled = false, accent = OpalPalette.AccentDanger, onClick = onExit)
                 OpalButton(stringResource(R.string.trackpad_reset_gestures), modifier = Modifier.fillMaxWidth(), filled = false, onClick = onReset)

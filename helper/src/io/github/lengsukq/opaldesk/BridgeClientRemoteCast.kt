@@ -99,7 +99,8 @@ internal fun BridgeClient.closeUsbReverse(secret: String) {
 }
 
 internal fun BridgeClient.notifyHostBlackoutDismissedAsyncImpl(token: String) {
-    ioExec.execute {
+    // Serialize the mode change with the next host-screen-power command.
+    desktopControlExec.execute {
         val svc = getService() ?: return@execute
         transact(svc, BridgeProtocol.Tx.HOST_BLACKOUT_DISMISSED, oneway = false, writeArgs = { d ->
             d.writeString(token)
@@ -111,10 +112,10 @@ internal fun BridgeClient.notifyHostBlackoutDismissedAsyncImpl(token: String) {
 internal fun BridgeClient.setPseudoBlackoutModeAsyncImpl(ctx: Context?, enabled: Boolean) {
     bindAppContext(ctx)
     io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.setPseudoBlackoutMode(ctx, enabled)
-    ioExec.execute {
+    desktopControlExec.execute {
         val svc = getService() ?: return@execute
         transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
-            d.writeInt(if (enabled) 1 else 0)
+            d.writeInt(if (ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout) 1 else 0)
         }) { it.readInt() }
     }
 }
@@ -123,11 +124,10 @@ internal fun BridgeClient.setCastAudioBitrateAsyncImpl(ctx: Context?, bitrate: I
     bindAppContext(ctx)
     val prefs = io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs
     prefs.setCastAudioBitrate(ctx, bitrate)
-    val normalized = prefs.castAudioBitrateFlow.value
-    ioExec.execute {
+    desktopControlExec.execute {
         val svc = getService() ?: return@execute
         transact(svc, BridgeProtocol.Tx.SET_CAST_AUDIO_BITRATE, oneway = false, writeArgs = { d ->
-            d.writeInt(normalized)
+            d.writeInt(ProfileConfigStore.workingConfig.displayPreferences.audioBitrate)
         }) { it.readInt() }
     }
 }
@@ -402,12 +402,6 @@ internal fun BridgeClient.setAudioRouteModeAsyncImpl(
 
 internal fun BridgeClient.syncAudioPrefsOnConnectSync(svc: IBinder, ctx: Context) {
     AppPrefs.hydrateFlows(ctx)
-    transact(svc, BridgeProtocol.Tx.SET_CAST_AUDIO_BITRATE, oneway = false, writeArgs = { d ->
-        d.writeInt(io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.castAudioBitrateFlow.value)
-    }) { it.readInt() }
-    transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
-        d.writeInt(if (io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.pseudoBlackoutFlow.value) 1 else 0)
-    }) { it.readInt() }
     val audioMode = AppPrefs.getAudioRouteMode(ctx)
     transact(svc, BridgeProtocol.Tx.SET_AUDIO_ROUTE_MODE, oneway = false, writeArgs = { d ->
         d.writeInt(audioMode)

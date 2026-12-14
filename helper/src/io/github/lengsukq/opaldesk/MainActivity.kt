@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
@@ -34,6 +35,9 @@ import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * OpalDesk v1.0.0 macOS Liquid Glass Control Console.
@@ -191,7 +195,8 @@ class MainActivity : ComponentActivity() {
         val fromDesktop = launchIntent?.getBooleanExtra(EXTRA_FROM_DESKTOP, false) == true
         val bypassAutoEnter = launchIntent?.getBooleanExtra(EXTRA_BYPASS_AUTO_ENTER_DEX, false) == true
         val openActivation = launchIntent?.getBooleanExtra(EXTRA_OPEN_ACTIVATION, false) == true
-        val focusTab = launchIntent?.getIntExtra(EXTRA_FOCUS_TAB, -1) ?: -1
+        val focusTab = if (launchIntent?.action == android.hardware.usb.UsbManager.ACTION_USB_ACCESSORY_ATTACHED) 4
+            else launchIntent?.getIntExtra(EXTRA_FOCUS_TAB, -1) ?: -1
         val focusSection = launchIntent?.getStringExtra(EXTRA_FOCUS_SECTION_KEY)?.trim().orEmpty()
         val hasFocusTarget = focusTab in 0..4 || focusSection.isNotEmpty()
         if (fromDesktop || bypassAutoEnter || openActivation || hasFocusTarget) {
@@ -305,12 +310,20 @@ class MainActivity : ComponentActivity() {
             ).show()
             return
         }
-        startActivity(
-            Intent(this, DesktopActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE, forceLandscape)
-            },
-        )
+        try {
+            startActivity(
+                Intent(this, DesktopActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE, forceLandscape)
+                },
+            )
+        } catch (e: SecurityException) {
+            OpalLogStore.w("DesktopLaunch", "System denied local desktop launch", e)
+            Toast.makeText(this, R.string.toast_desktop_launch_denied, Toast.LENGTH_SHORT).show()
+        } catch (e: android.content.ActivityNotFoundException) {
+            OpalLogStore.w("DesktopLaunch", "Local desktop activity unavailable", e)
+            Toast.makeText(this, R.string.toast_desktop_launch_denied, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun launchRemoteTrackpad() {
@@ -373,15 +386,22 @@ class MainActivity : ComponentActivity() {
     private fun scheduleSilentAutoBootstrapIfConfigured() {
         mainHandler.postDelayed({
             if (BridgeClient.statusFlow.value.connected || BridgeService.sUserStopping) return@postDelayed
-            if (AppPrefs.isAutoShizukuEnabled(this) && ShizukuBootstrap.isReadyAndGranted()) {
-                AdbBootstrap.shizukuBootstrapAsync(this, markAutoShizuku = true, listener = null)
-            } else if (AppPrefs.isAutoRootEnabled(this) && AdbBootstrap.hasSuBinaryHint()) {
-                AdbBootstrap.rootBootstrapAsync(
-                    ctx = this,
-                    markAutoRoot = true,
-                    rootEnhance = AppPrefs.isRootEnhanceEnabled(this),
-                    listener = null,
-                )
+            if (isFinishing || isDestroyed) return@postDelayed
+            lifecycleScope.launch {
+                val useShizuku = withContext(Dispatchers.IO) {
+                    AppPrefs.isAutoShizukuEnabled(this@MainActivity) && ShizukuBootstrap.isReadyAndGranted()
+                }
+                if (isFinishing || isDestroyed || BridgeClient.statusFlow.value.connected || BridgeService.sUserStopping) return@launch
+                if (useShizuku) {
+                    AdbBootstrap.shizukuBootstrapAsync(this@MainActivity, markAutoShizuku = true, listener = null)
+                } else if (AppPrefs.isAutoRootEnabled(this@MainActivity) && AdbBootstrap.hasSuBinaryHint()) {
+                    AdbBootstrap.rootBootstrapAsync(
+                        ctx = this@MainActivity,
+                        markAutoRoot = true,
+                        rootEnhance = AppPrefs.isRootEnhanceEnabled(this@MainActivity),
+                        listener = null,
+                    )
+                }
             }
         }, 700L)
     }

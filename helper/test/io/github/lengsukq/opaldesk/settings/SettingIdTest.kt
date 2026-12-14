@@ -23,7 +23,7 @@ class SettingIdTest {
         assertEquals(SettingId.BAR_APPEARANCE, search.search("菜单栏 电池").single())
         assertEquals(SettingId.CUSTOM_WALLPAPER, search.search("video wallpaper").single().anchor)
         assertEquals(SettingId.IPV6, search.search("DDNS").single().anchor)
-        assertEquals(DexSettingsCategory.AUDIO, search.search("启用多指手势").single().category)
+        assertEquals(DexSettingsCategory.INPUT_IME, search.search("启用多指手势").single().category)
     }
 
     @Test fun translatedMotionQueriesRouteToSpecificThemeControls() {

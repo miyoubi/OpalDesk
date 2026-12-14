@@ -34,6 +34,7 @@ import io.github.lengsukq.opalcast.compat.AndroidApiCompat
 import io.github.lengsukq.opalcast.net.DiscoveredHostPeer
 import io.github.lengsukq.opalcast.net.OpalCastClient
 import io.github.lengsukq.opalcast.net.BackgroundDevicePool
+import io.github.lengsukq.opalcast.net.CastTargetGate
 import io.github.lengsukq.opalcast.net.PeerDiscoveryManager
 import io.github.lengsukq.opalcast.net.UsbTetherDiscovery
 import io.github.lengsukq.opalcast.policy.ReceiverPolicy
@@ -69,6 +70,38 @@ class CastHomeActivity : Activity() {
     private var usbPeers: List<UsbTetherPolicy.DiscoveredUsbTetherPeer> = emptyList()
     private var usbScanning = false
     private var workspacePage = 0
+    private val pageScroll = IntArray(2)
+    private var launchingViewer = false
+    private var switchAttempt: Any? = null
+        set(value) {
+            field = value
+            syncWorkspaceBackCallback()
+        }
+    private var recentRenderKey: List<Any>? = null
+    private lateinit var settingsSearch: EditText
+
+    private fun deviceKey(host: String, port: Int) =
+        castDeviceKey(host, port, BackgroundDevicePool.fingerprint(host, port))
+
+    private fun connectionLabel(host: String, port: Int): String {
+        val zh = resources.configuration.locale.language == "zh"
+        if (activeFloating?.let { deviceKey(it.host, it.port) == deviceKey(host, port) } == true)
+            return if (zh) "正在投屏" else "Casting"
+        return when (BackgroundDevicePool.snapshot(host, port)?.state) {
+            BackgroundDevicePool.State.ONLINE -> getString(R.string.background_online)
+            BackgroundDevicePool.State.CONNECTING -> getString(R.string.background_connecting)
+            BackgroundDevicePool.State.FAILED -> getString(R.string.background_failed)
+            BackgroundDevicePool.State.OFFLINE -> getString(R.string.background_offline)
+            null -> if (zh) "附近" else "Nearby"
+        }
+    }
+
+    private fun refreshDevices() {
+        renderRecentPeers()
+        renderDiscoveredPeers()
+        renderUsbPeers()
+    }
+
     private var workspaceBackCallback: Any? = null
     private data class WorkspaceDevice(val title: String, val host: String, val port: Int)
     private var selectedDevice: WorkspaceDevice? = null
@@ -89,18 +122,20 @@ class CastHomeActivity : Activity() {
 
     private val peerListener: (List<DiscoveredHostPeer>) -> Unit = { list ->
         discoveredPeers = list
-        renderDiscoveredPeers()
+        refreshDevices()
     }
     private val usbListener: (List<UsbTetherPolicy.DiscoveredUsbTetherPeer>, Boolean) -> Unit = { list, scanning ->
         usbPeers = list
         usbScanning = scanning
-        renderUsbPeers()
+        refreshDevices()
     }
     private val floatingListener: (FloatingCastService.ActiveFloatingInfo?) -> Unit = { info ->
         activeFloating = info
         renderActiveFloatingBanner()
+        refreshDevices()
     }
     private val backgroundDeviceListener: () -> Unit = {
+        refreshDevices()
         selectedDevice?.let { renderDeviceWorkspace(it) }
     }
 
@@ -111,7 +146,37 @@ class CastHomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         deviceLayout = ReceiverPrefs.getWorkspaceLayout(this)
+        savedInstanceState?.let {
+            workspacePage = it.getInt("page").coerceIn(0, 1)
+            settingsQuery = it.getString("settings").orEmpty()
+            deviceQuery = it.getString("devices").orEmpty()
+            it.getIntArray("scroll")?.takeIf { a -> a.size == 2 }?.copyInto(pageScroll)
+            deviceListScrollY = it.getInt("listY")
+            it.getString("host")?.let { host ->
+                selectedDevice = WorkspaceDevice(it.getString("label") ?: host, host, it.getInt("port"))
+            }
+        }
         buildContent()
+        savedInstanceState?.let {
+            manualInput.setText(it.getString("address"))
+            rootScroll.post { rootScroll.scrollTo(0, pageScroll[workspacePage]) }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pageScroll[workspacePage] = rootScroll.scrollY
+        outState.putIntArray("scroll", pageScroll)
+        outState.putInt("page", workspacePage)
+        outState.putInt("listY", deviceListScrollY)
+        outState.putString("settings", settingsQuery)
+        outState.putString("devices", deviceQuery)
+        outState.putString("address", manualInput.text.toString())
+        selectedDevice?.let {
+            outState.putString("host", it.host)
+            outState.putInt("port", it.port)
+            outState.putString("label", it.title)
+        }
     }
 
     override fun onStart() {
@@ -132,14 +197,16 @@ class CastHomeActivity : Activity() {
         if (!ReceiverPrefs.isUsbTetherEnabled(this)) {
             UsbTetherDiscovery.stop()
         }
+        switchAttempt = null
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        launchingViewer = false
         val pal = OpalCastTheme.resolve(this)
         AndroidApiCompat.applyHomeEdgeToEdge(this, pal.isDark, pal.bgCanvas)
-        renderRecentPeers()
+        refreshDevices()
         refreshDiscoveryState()
     }
 
@@ -200,6 +267,7 @@ class CastHomeActivity : Activity() {
     private fun buildContent() {
         val pal = OpalCastTheme.resolve(this)
         val chinese = resources.configuration.locale.language == "zh"
+        recentRenderKey = null
         discoveredRenderKey = null
         usbRenderKey = null
 
@@ -208,7 +276,7 @@ class CastHomeActivity : Activity() {
             isFillViewport = true
             clipToPadding = true
         }
-        val wide = resources.configuration.screenWidthDp >= 720
+        val wide = resources.configuration.screenWidthDp >= 720 * resources.configuration.fontScale.coerceAtLeast(1f)
         val shell: ViewGroup = if (wide) {
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -223,7 +291,7 @@ class CastHomeActivity : Activity() {
 
         contentColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), if (wide) dp(20) else dp(76))
+            setPadding(dp(14), dp(10), dp(14), if (wide) dp(20) else dp(84))
         }
 
         // ---- OpalDesk-Style Compact Large Title Header ----
@@ -390,7 +458,7 @@ class CastHomeActivity : Activity() {
             val iconHolder = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                minimumHeight = dp(36)
+                minimumHeight = dp(48)
                 isClickable = true
                 isFocusable = true
                 setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -447,9 +515,13 @@ class CastHomeActivity : Activity() {
             }
             workspaceTabs.addView(container, lp)
             container.setOnClickListener {
-                if (index == 0) selectedDevice = null
-                selectWorkspacePage(index)
-                rootScroll.scrollTo(0, 0)
+                if (index == workspacePage && index == 0 && selectedDevice != null) {
+                    navigateWorkspaceBack()
+                } else {
+                    pageScroll[workspacePage] = rootScroll.scrollY
+                    selectWorkspacePage(index)
+                    rootScroll.post { rootScroll.scrollTo(0, pageScroll[index]) }
+                }
             }
         }
         selectPage = ::selectWorkspacePage
@@ -467,7 +539,7 @@ class CastHomeActivity : Activity() {
                     bgColor = pal.chipBg,
                     tintColor = pal.inkSecondary,
                     borderColor = pal.border,
-                    sizeDp = 34,
+                    sizeDp = 48,
                     iconDp = 15,
                 ) {
                     PeerDiscoveryManager.restartBrowsing(this)
@@ -481,6 +553,7 @@ class CastHomeActivity : Activity() {
             setTextColor(pal.inkPrimary)
             setHintTextColor(pal.inkMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            minHeight = dp(48)
             isSingleLine = true
             setText(deviceQuery)
             background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 14, pal.border, 1f)
@@ -489,7 +562,7 @@ class CastHomeActivity : Activity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     deviceQuery = s?.toString().orEmpty()
-                    renderDiscoveredPeers(); renderUsbPeers(); renderRecentPeers()
+                    refreshDevices()
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
@@ -519,7 +592,7 @@ class CastHomeActivity : Activity() {
             topMargin = dp(10)
         })
         recentContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        discoverCard.addView(recentContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        discoverCard.addView(recentContainer, discoverCard.indexOfChild(peersContainer), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
         deviceColumn.addView(discoverCard, tightCardMargins())
@@ -550,7 +623,7 @@ class CastHomeActivity : Activity() {
                     bgColor = pal.chipBg,
                     tintColor = pal.inkSecondary,
                     borderColor = pal.border,
-                    sizeDp = 34,
+                    sizeDp = 48,
                     iconDp = 15,
                 ) {
                     UsbTetherDiscovery.triggerScanAsync()
@@ -583,6 +656,7 @@ class CastHomeActivity : Activity() {
             setHintTextColor(pal.inkMuted)
             setTextColor(pal.inkPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            minHeight = dp(48)
             isSingleLine = true
             background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 14, pal.border, 1f)
             setPadding(dp(12), dp(9), dp(12), dp(9))
@@ -668,11 +742,12 @@ class CastHomeActivity : Activity() {
         connectionColumn.addView(allDevicesCard, cardMargins())
 
         // ---- Settings Tab: Grouped OpalDesk-Style Glass Sections ----
-        val settingsSearch = EditText(this).apply {
+        settingsSearch = EditText(this).apply {
             hint = getString(R.string.workspace_settings_search)
             setTextColor(pal.inkPrimary)
             setHintTextColor(pal.inkMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            minHeight = dp(48)
             isSingleLine = true
             background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 14, pal.border, 1f)
             setPadding(dp(12), dp(9), dp(12), dp(9))
@@ -683,7 +758,7 @@ class CastHomeActivity : Activity() {
         val videoSectionTitle = OpalCastTheme.buildSectionTitle(
             this,
             pal,
-            if (chinese) "视频与解码" else "Video & Decoding",
+            if (chinese) "画质与性能" else "Quality & performance",
         )
         val videoCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -696,17 +771,21 @@ class CastHomeActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         }
         videoCard.addView(codecStatusText)
-        videoCard.addView(buildCodecSelectorRow(pal), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        val codecSelector = buildCodecSelectorRow(pal)
+        videoCard.addView(codecSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(8)
         })
-        videoCard.addView(TextView(this).apply {
-            text = "视频码率（当前：${ReceiverPrefs.formatBitrateLabel(ReceiverPrefs.getPreferredBitrateKbps(this@CastHomeActivity))}）"
+        val rate = ReceiverPrefs.getPreferredBitrateKbps(this)
+        val value = if (rate == 0) getString(R.string.workspace_auto) else "${rate / 1000} Mbps"
+        val bitrateLabel = TextView(this).apply {
+            text = if (chinese) "默认码率 · $value\n下次投屏生效。网络不稳定时可降低码率。"
+                else "Default bitrate · $value\nApplies next session. Lower it on unstable networks."
             setTextColor(pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(12)
-        })
-        videoCard.addView(buildCastBitrateSelectorRow(this, pal) { rebuildUi() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        }
+        videoCard.addView(bitrateLabel, cardMargins())
+        val bitrateSelector = buildCastBitrateSelectorRow(this, pal) { rebuildUi() }
+        videoCard.addView(bitrateSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
 
@@ -722,22 +801,24 @@ class CastHomeActivity : Activity() {
             elevation = dp(2).toFloat()
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        appearanceCard.addView(TextView(this).apply {
+        val themeLabel = TextView(this).apply {
             text = getString(R.string.home_theme_label)
             setTextColor(pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        })
-        appearanceCard.addView(buildThemeSelectorRow(pal), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        }
+        appearanceCard.addView(themeLabel, tightCardMargins())
+        val themeSelector = buildThemeSelectorRow(pal)
+        appearanceCard.addView(themeSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
-        appearanceCard.addView(TextView(this).apply {
+        val languageLabel = TextView(this).apply {
             text = getString(R.string.home_language_label)
             setTextColor(pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(12)
-        })
-        appearanceCard.addView(buildLanguageSelectorRow(pal), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        }
+        appearanceCard.addView(languageLabel, tightCardMargins())
+        val languageSelector = buildLanguageSelectorRow(pal)
+        appearanceCard.addView(languageSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
 
@@ -802,11 +883,19 @@ class CastHomeActivity : Activity() {
         )
         footerRow.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_clear_trusted), pal.chipBg, pal.inkSecondary, pal.border, bold = false) {
-                BackgroundDevicePool.disconnectAll()
-                FloatingCastService.stop(this)
-                val n = ReceiverPrefs.clearAllPeerAuthTokens(this)
-                val msg = if (n > 0) getString(R.string.home_clear_trusted_done_fmt, n) else getString(R.string.home_clear_trusted_empty)
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.home_clear_trusted)
+                    .setMessage(if (chinese) "将断开全部后台连接，停止悬浮投屏，并清除所有配对。下次连接需要重新授权。"
+                        else "Disconnect all background devices, stop floating casting and remove all pairings? You will need to pair again.")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.home_clear_trusted) { _, _ ->
+                        BackgroundDevicePool.disconnectAll()
+                        FloatingCastService.stop(this)
+                        val n = ReceiverPrefs.clearAllPeerAuthTokens(this)
+                        val msg = if (n > 0) getString(R.string.home_clear_trusted_done_fmt, n) else getString(R.string.home_clear_trusted_empty)
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        refreshDevices()
+                    }.show()
             },
         )
         securityCard.addView(footerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -825,10 +914,10 @@ class CastHomeActivity : Activity() {
 
         settingsColumn.addView(videoSectionTitle, tightCardMargins())
         settingsColumn.addView(videoCard, tightCardMargins())
-        settingsColumn.addView(appearanceSectionTitle, cardMargins())
-        settingsColumn.addView(appearanceCard, tightCardMargins())
         settingsColumn.addView(securitySectionTitle, cardMargins())
         settingsColumn.addView(securityCard, tightCardMargins())
+        settingsColumn.addView(appearanceSectionTitle, cardMargins())
+        settingsColumn.addView(appearanceCard, tightCardMargins())
         settingsColumn.addView(aboutSectionTitle, cardMargins())
         settingsColumn.addView(aboutCard, tightCardMargins())
 
@@ -839,33 +928,40 @@ class CastHomeActivity : Activity() {
         }
         settingsColumn.addView(settingsEmpty, cardMargins())
 
-        fun settingsText(view: View): String = when (view) {
-            is TextView -> view.text?.toString().orEmpty()
-            is ViewGroup -> (0 until view.childCount).joinToString(" ") { settingsText(view.getChildAt(it)) }
-            else -> ""
-        }
-        val settingsGroups = listOf(
-            listOf(videoSectionTitle, videoCard),
-            listOf(appearanceSectionTitle, appearanceCard),
-            listOf(securitySectionTitle, securityCard),
-            listOf(aboutSectionTitle, aboutCard),
+        val rows = mapOf(
+            CastSetting.CODEC to listOf(codecStatusText, codecSelector),
+            CastSetting.BITRATE to listOf(bitrateLabel, bitrateSelector),
+            CastSetting.THEME to listOf(themeLabel, themeSelector),
+            CastSetting.LANGUAGE to listOf(languageLabel, languageSelector),
+            CastSetting.USB to listOf(usbToggleRow),
+            CastSetting.TRUST to listOf(footerRow),
+            CastSetting.ABOUT to listOf(aboutCard),
+        )
+        val groups = listOf(
+            Triple(videoSectionTitle, videoCard, listOf(CastSetting.CODEC, CastSetting.BITRATE)),
+            Triple(securitySectionTitle, securityCard, listOf(CastSetting.USB, CastSetting.TRUST)),
+            Triple(appearanceSectionTitle, appearanceCard, listOf(CastSetting.THEME, CastSetting.LANGUAGE)),
+            Triple(aboutSectionTitle, aboutCard, listOf(CastSetting.ABOUT)),
         )
         settingsSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 settingsQuery = s?.toString().orEmpty()
-                val q = settingsQuery.trim()
-                var count = 0
-                for (group in settingsGroups) {
-                    val visible = q.isBlank() || q.split(Regex("\\s+")).all { term -> group.any { settingsText(it).contains(term, ignoreCase = true) } }
-                    group.forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
-                    if (visible) count++
+                val matches = rows.keys.filter { it.matches(settingsQuery) }
+                rows.forEach { (item, views) ->
+                    views.forEach { it.visibility = if (item in matches) View.VISIBLE else View.GONE }
                 }
-                settingsEmpty.visibility = if (count == 0 && q.isNotBlank()) View.VISIBLE else View.GONE
+                for ((title, card, items) in groups) {
+                    val visibility = if (items.any { it in matches }) View.VISIBLE else View.GONE
+                    title.visibility = visibility
+                    card.visibility = visibility
+                }
+                settingsEmpty.visibility = if (matches.isEmpty()) View.VISIBLE else View.GONE
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
         settingsSearch.setText(settingsQuery)
+        settingsSearch.setSelection(settingsSearch.length())
 
         rootScroll.addView(contentColumn)
         if (wide) {
@@ -888,9 +984,7 @@ class CastHomeActivity : Activity() {
 
         updateCodecStatusText()
         renderActiveFloatingBanner()
-        renderDiscoveredPeers()
-        renderUsbPeers()
-        renderRecentPeers()
+        refreshDevices()
     }
 
     private fun buildSectionCard(
@@ -915,7 +1009,8 @@ class CastHomeActivity : Activity() {
         val avc = if (hw.hasHardwareAvc) "✓" else "✗"
         val hevc = if (hw.hasHardwareHevc) "✓" else "✗"
         val av1 = if (hw.hasHardwareAv1) "✓" else "✗"
-        codecStatusText.text = getString(R.string.home_codec_status_fmt, eff, avc, hevc, av1)
+        codecStatusText.text = getString(R.string.home_codec_status_fmt, eff, avc, hevc, av1) +
+            if (resources.configuration.locale.language == "zh") "\n推荐自动选择，下次投屏生效。" else "\nAuto recommended. Applies next session."
     }
 
     private fun renderActiveFloatingBanner() {
@@ -923,19 +1018,30 @@ class CastHomeActivity : Activity() {
         if (info == null) {
             activeFloatingBanner.visibility = View.GONE
         } else {
-            activeFloatingTitle.text = getString(R.string.home_floating_active_fmt, info.appLabel)
+            activeFloatingTitle.text = info.peerName + " · " + getString(R.string.home_floating_active_fmt, info.appLabel)
             activeFloatingBanner.visibility = View.VISIBLE
         }
     }
 
+    private fun visibleUsbKeys(): Set<String> =
+        if (!ReceiverPrefs.isUsbTetherEnabled(this)) emptySet()
+        else usbPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
+            .map { deviceKey(it.host, it.port) }.toSet()
+
     private fun renderDiscoveredPeers() {
+        val usbKeys = visibleUsbKeys()
+        val recentKeys = ReceiverPrefs.getRecentPeers(this).map { deviceKey(it.host, it.port) }
         val visiblePeers = discoveredPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
-        val key = listOf(deviceLayout, deviceQuery, visiblePeers.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint) })
+            .filterNot { deviceKey(it.host, it.port) in usbKeys }
+            .distinctBy { deviceKey(it.host, it.port) }
+            .sortedBy { recentKeys.indexOf(deviceKey(it.host, it.port)).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+        val key = listOf(deviceLayout, deviceQuery, usbKeys, recentRenderKey.orEmpty(), visiblePeers.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint, connectionLabel(it.host, it.port)) })
         if (discoveredRenderKey == key) return
         discoveredRenderKey = key
         peersContainer.removeAllViews()
         val pal = OpalCastTheme.resolve(this)
         if (visiblePeers.isEmpty()) {
+            if (usbKeys.isNotEmpty() || (deviceQuery.isNotBlank() && recentContainer.childCount > 0)) return
             peersContainer.addView(TextView(this).apply {
                 text = getString(if (deviceQuery.isBlank()) R.string.home_discover_empty else R.string.workspace_no_matches)
                 setTextColor(pal.inkMuted)
@@ -956,8 +1062,8 @@ class CastHomeActivity : Activity() {
     }
 
     private fun renderUsbPeers() {
-        val filtered = usbPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
-        val key = listOf(deviceLayout, deviceQuery, usbScanning, filtered.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint, it.interfaceName) })
+        val filtered = usbPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }.distinctBy { deviceKey(it.host, it.port) }
+        val key = listOf(deviceLayout, deviceQuery, usbScanning, filtered.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint, it.interfaceName, connectionLabel(it.host, it.port)) })
         if (usbRenderKey == key) return
         usbRenderKey = key
         usbPeersContainer.removeAllViews()
@@ -976,8 +1082,16 @@ class CastHomeActivity : Activity() {
     }
 
     private fun renderRecentPeers() {
+        val nearby = discoveredPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
+            .map { deviceKey(it.host, it.port) }.toSet() + visibleUsbKeys()
+        val recents = ReceiverPrefs.getRecentPeers(this)
+            .filter { deviceKey(it.host, it.port) !in nearby && matchesDevice(it.label, it.host, it.port.toString()) }
+            .distinctBy { deviceKey(it.host, it.port) }
+        val key = recents.map { listOf(it.label, it.host, it.port, BackgroundDevicePool.snapshot(it.host, it.port)?.state) }
+        if (key == recentRenderKey) return
+        recentRenderKey = key
         recentContainer.removeAllViews()
-        val recents = ReceiverPrefs.getRecentPeers(this).filter { matchesDevice(it.label, it.host, it.port.toString()) }
+        recentContainer.visibility = if (recents.isEmpty()) View.GONE else View.VISIBLE
         if (recents.isEmpty()) return
         val pal = OpalCastTheme.resolve(this)
         recentContainer.addView(TextView(this).apply {
@@ -990,11 +1104,14 @@ class CastHomeActivity : Activity() {
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         recents.forEachIndexed { idx, item ->
-            val label = if (item.label == item.host) "${item.host}:${item.port}" else "${item.label} (${item.host})"
+            val endpoint = Ipv6PairingLink.formatEndpoint(item.host, item.port)
+            val name = if (item.label == item.host) endpoint else "${item.label} ($endpoint)"
+            val label = if (BackgroundDevicePool.snapshot(item.host, item.port) == null) name
+                else "$name · ${connectionLabel(item.host, item.port)}"
             val targetTag = "recent:" + Ipv6PairingLink.formatEndpoint(item.host, item.port)
             row.addView(
                 OpalCastTheme.buildPillButton(this, label, pal.chipBg, pal.inkSecondary, pal.border, bold = false) {
-                    val text = if (item.port == ReceiverPolicy.DEFAULT_CAST_PORT) item.host else "${item.host}:${item.port}"
+                    val text = endpoint
                     manualInput.setText(text)
                     manualInput.setSelection(text.length)
                     showDeviceWorkspace(item.label, item.host, item.port, targetTag)
@@ -1027,6 +1144,7 @@ class CastHomeActivity : Activity() {
     }
 
     private fun buildPeerRow(pal: OpalCastPalette, title: String, subtitle: String, host: String, port: Int): LinearLayout {
+        val detail = connectionLabel(host, port) + " · " + subtitle
         val targetTag = "peer:" + Ipv6PairingLink.formatEndpoint(host, port)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1036,7 +1154,7 @@ class CastHomeActivity : Activity() {
             tag = targetTag
             isFocusable = true
             minimumHeight = dp(48)
-            contentDescription = listOf(title, subtitle, getString(R.string.workspace_details)).joinToString(", ")
+            contentDescription = listOf(title, detail, getString(R.string.workspace_details)).joinToString(", ")
             setOnClickListener { showDeviceWorkspace(title, host, port, targetTag) }
             val inset = if (deviceLayout == 2) 16 else 12
             setPadding(dp(inset), dp(inset), dp(inset), dp(inset))
@@ -1054,7 +1172,7 @@ class CastHomeActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         })
         identity.addView(TextView(this).apply {
-            text = subtitle
+            text = detail
             setTextColor(pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 2
@@ -1102,7 +1220,7 @@ class CastHomeActivity : Activity() {
                 bgColor = pal.chipBg,
                 tintColor = pal.inkPrimary,
                 borderColor = pal.border,
-                sizeDp = 36,
+                sizeDp = 48,
                 iconDp = 16,
             ) {
                 navigateWorkspaceBack()
@@ -1242,16 +1360,28 @@ class CastHomeActivity : Activity() {
     }
 
     private fun navigateWorkspaceBack(): Boolean {
+        if (switchAttempt != null) {
+            switchAttempt = null
+            return true
+        }
         if (workspacePage == 0 && selectedDevice != null) {
             selectedDevice = null
             selectPage(0)
             val tag = returnFocusTag
-            if (tag != null && !rootScroll.isInTouchMode) rootScroll.findViewWithTag<View>(tag)?.requestFocus()
-            rootScroll.scrollTo(0, deviceListScrollY)
+            rootScroll.post {
+                if (tag != null && !rootScroll.isInTouchMode) rootScroll.findViewWithTag<View>(tag)?.requestFocus()
+                rootScroll.scrollTo(0, deviceListScrollY)
+            }
             return true
-        } else if (workspacePage != 0) selectPage(0)
-        else return false
-        rootScroll.scrollTo(0, 0)
+        }
+        if (workspacePage == 0) return false
+        if (settingsQuery.isNotEmpty()) {
+            settingsSearch.setText("")
+        } else {
+            pageScroll[1] = rootScroll.scrollY
+            selectPage(0)
+            rootScroll.post { rootScroll.scrollTo(0, pageScroll[0]) }
+        }
         return true
     }
 
@@ -1259,7 +1389,7 @@ class CastHomeActivity : Activity() {
     // let the platform handle launcher/task back navigation normally.
     private fun syncWorkspaceBackCallback() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val needsCallback = workspacePage != 0 || selectedDevice != null
+        val needsCallback = workspacePage != 0 || selectedDevice != null || switchAttempt != null
         if (needsCallback && workspaceBackCallback == null) {
             val callback = OnBackInvokedCallback { navigateWorkspaceBack() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
@@ -1311,6 +1441,43 @@ class CastHomeActivity : Activity() {
     }
 
     private fun launchViewer(host: String, port: Int, label: String, displayMode: Int) {
+        if (launchingViewer || switchAttempt != null) return
+        val current = activeFloating
+        if (current != null) {
+            val zh = resources.configuration.locale.language == "zh"
+            android.app.AlertDialog.Builder(this)
+                .setTitle(if (zh) "切换投屏" else "Switch casting session")
+                .setMessage(if (zh) "结束 ${current.peerName} 的悬浮投屏，连接 $label？"
+                    else "End the floating session on ${current.peerName} and connect to $label?")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    if (activeFloating == current) {
+                        val attempt = Any()
+                        switchAttempt = attempt
+                        FloatingCastService.stop(this)
+                        val deadline = android.os.SystemClock.uptimeMillis() + 3000L
+                        fun awaitRelease() {
+                            if (switchAttempt !== attempt || isDestroyed || isFinishing) return
+                            if (activeFloating == null && !CastTargetGate.shared.hasActiveMedia()) {
+                                switchAttempt = null
+                                openViewer(host, port, label, displayMode)
+                            } else if (android.os.SystemClock.uptimeMillis() < deadline) {
+                                window.decorView.postDelayed({ awaitRelease() }, 80L)
+                            } else {
+                                switchAttempt = null
+                                Toast.makeText(this, if (zh) "上次投屏尚未结束，请稍后重试。" else
+                                    "Previous session still active. Try again shortly.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        awaitRelease()
+                    }
+                }.show()
+        } else openViewer(host, port, label, displayMode)
+    }
+
+    private fun openViewer(host: String, port: Int, label: String, displayMode: Int) {
+        if (launchingViewer) return
+        launchingViewer = true
         startActivity(
             Intent(this, CastViewerActivity::class.java).apply {
                 putExtra(CastViewerActivity.EXTRA_HOST, host)

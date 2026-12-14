@@ -258,6 +258,7 @@ internal object DesktopSessionCoordinator {
         _leaseMode.value = DesktopSessionMode.IDLE
         _phase.value = DesktopSessionPhase.IDLE
         OpalLogStore.i("DesktopSession", "Released generation=${old.generation}")
+        (owner as? ExternalDesktopActivity)?.onPhysicalReleaseConfirmed()
         val continuation = afterRelease
         afterRelease = null
         if (continuation != null) continuation() else BridgeService.requestExternalAutoScan()

@@ -130,6 +130,19 @@ public final class AirPlayPairSetupTest {
         var trusted=AirPlayPairSetup.setup(new Identity(LOCAL,local.getPrivate()),edRaw(local.getPublic()),CODE,remote);
         assertArrayEquals(REMOTE,trusted.id());assertArrayEquals(edRaw(remote.identity.getPublic()),trusted.publicKey());assertEquals(3,remote.exchanges);
     }
+    @Test public void deferredCodeIsRequestedAfterM1AndCleared()throws Exception{
+        var local=KeyPairGenerator.getInstance("Ed25519").generateKeyPair();var remote=new Receiver();var code=CODE.clone();
+        var trusted=AirPlayPairSetup.setupWithCode(new Identity(LOCAL,local.getPrivate()),edRaw(local.getPublic()),()->{
+            assertEquals(1,remote.exchanges);return code;
+        },remote);
+        assertArrayEquals(REMOTE,trusted.id());assertEquals(3,remote.exchanges);assertArrayEquals(new char[code.length],code);
+    }
+    @Test public void cancelledCodeNeverSendsProof()throws Exception{
+        var local=KeyPairGenerator.getInstance("Ed25519").generateKeyPair();var remote=new Receiver();
+        assertThrows(IOException.class,()->AirPlayPairSetup.setupWithCode(new Identity(LOCAL,local.getPrivate()),edRaw(local.getPublic()),()->{
+            throw new IOException("cancelled");
+        },remote));assertEquals(1,remote.exchanges);
+    }
     @Test public void rejectsIncorrectCodeAndProofWithoutRetry()throws Exception{
         KeyPair local=KeyPairGenerator.getInstance("Ed25519").generateKeyPair();var id=new Identity(LOCAL,local.getPrivate());byte[] key=edRaw(local.getPublic());
         Receiver a=new Receiver();assertThrows(IOException.class,()->AirPlayPairSetup.setup(id,key,new char[]{'1','2','3','4'},a));assertEquals(2,a.exchanges);

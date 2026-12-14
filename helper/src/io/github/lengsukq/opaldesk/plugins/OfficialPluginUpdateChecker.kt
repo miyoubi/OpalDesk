@@ -2,6 +2,8 @@ package io.github.lengsukq.opaldesk.plugins
 
 import android.content.Context
 import android.os.SystemClock
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.update.AppUpdateLogic.DownloadRoute
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.officialPluginState
 import io.github.lengsukq.opaldesk.verifyOfficialPluginManifest
@@ -14,7 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal data class OfficialPluginRelease(val version: Long, private val signedHeader: ByteArray?, val checkedAt: Long,
-    val channel: OfficialPluginDownloads.Channel? = null) {
+    val channel: OfficialPluginDownloads.Channel? = null, val route: DownloadRoute = DownloadRoute.DIRECT) {
     fun header(): ByteArray? = signedHeader?.copyOf()
 }
 
@@ -30,6 +32,7 @@ internal object OfficialPluginUpdateChecker {
     private val active = MutableStateFlow<String?>(null)
     val activeOperation = active.asStateFlow()
     private var lastAutomaticCheck = -1L
+    private var lastAutomaticRoute: DownloadRoute? = null
 
     fun tryBeginOperation(id: String): Boolean {
         if (!operationLock.tryLock()) return false
@@ -42,21 +45,21 @@ internal object OfficialPluginUpdateChecker {
         operationLock.unlock()
     }
 
-    suspend fun check(ctx: Context, id: String, force: Boolean = false): Long = checkLock.withLock {
+    suspend fun check(ctx: Context, id: String, force: Boolean = false, route: DownloadRoute = DownloadRoute.fromIndex(AppPrefs.getUpdateDownloadRoute(ctx))): Long = checkLock.withLock {
         val now = SystemClock.elapsedRealtime()
         val previous = releases.value[id]
         val interval = if (previous?.version == OfficialPluginVersion.UNKNOWN) RETRY_INTERVAL_MS else CHECK_INTERVAL_MS
-        if (!force && previous != null && now - previous.checkedAt < interval) return@withLock previous.version
+        if (!force && previous != null && previous.route == route && now - previous.checkedAt < interval) return@withLock previous.version
         val latest = withContext(Dispatchers.IO) {
             try {
-                val manifest = OfficialPluginDownloads.manifest(ctx, id)
+                val manifest = OfficialPluginDownloads.manifest(ctx, id, route)
                 val version = BridgeClient.verifyOfficialPluginManifest(id, manifest.header)
-                if (version in 1..OfficialPluginVersion.MAX_CODE) OfficialPluginRelease(version, manifest.header.copyOf(), now, manifest.channel)
-                else OfficialPluginRelease(OfficialPluginVersion.UNKNOWN, null, now)
+                if (version in 1..OfficialPluginVersion.MAX_CODE) OfficialPluginRelease(version, manifest.header.copyOf(), now, manifest.channel, route)
+                else OfficialPluginRelease(OfficialPluginVersion.UNKNOWN, null, now, route = route)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 OfficialPluginRelease(if (e.message == "not_published") OfficialPluginVersion.NOT_PUBLISHED
-                    else OfficialPluginVersion.UNKNOWN, null, now)
+                    else OfficialPluginVersion.UNKNOWN, null, now, route = route)
             }
         }
         releases.value = releases.value + (id to latest)
@@ -66,7 +69,8 @@ internal object OfficialPluginUpdateChecker {
     /** Foreground console reminder; only one prompt per verified version. */
     suspend fun automaticReminder(ctx: Context): List<String> = reminderLock.withLock {
         val now = SystemClock.elapsedRealtime()
-        if (lastAutomaticCheck >= 0 && now - lastAutomaticCheck < CHECK_INTERVAL_MS) return@withLock emptyList()
+        val route = DownloadRoute.fromIndex(AppPrefs.getUpdateDownloadRoute(ctx))
+        if (lastAutomaticRoute == route && lastAutomaticCheck >= 0 && now - lastAutomaticCheck < CHECK_INTERVAL_MS) return@withLock emptyList()
         val state = withContext(Dispatchers.IO) { BridgeClient.officialPluginState() }
         val installed = OfficialPluginCatalog.entries.filter { it.supported(state) && it.version(state) > 0 }
         if (installed.isEmpty()) return@withLock emptyList()
@@ -76,7 +80,7 @@ internal object OfficialPluginUpdateChecker {
         for (descriptor in installed) {
             val id = descriptor.id
             val version = descriptor.version(state)
-            val latest = check(ctx, id)
+            val latest = check(ctx, id, route = route)
             if (latest == OfficialPluginVersion.UNKNOWN) failed = true
             if (OfficialPluginVersion.hasUpdate(version, latest) && prefs.getLong(id, 0) < latest) {
                 updates.add(descriptor.title(ctx.resources.configuration.locales[0].language == "zh") + " " + OfficialPluginVersion.name(latest))
@@ -84,6 +88,7 @@ internal object OfficialPluginUpdateChecker {
             }
         }
         lastAutomaticCheck = if (failed) -1L else now
+        lastAutomaticRoute = route
         updates
     }
 }

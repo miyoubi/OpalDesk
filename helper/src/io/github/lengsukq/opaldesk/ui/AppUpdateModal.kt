@@ -110,7 +110,7 @@ fun AppUpdateModal(
     startupPrompt: Boolean = false,
 ) {
     val ctx = LocalContext.current
-    val currentVersion = remember(ctx) { AppUpdateManager.getCurrentVersionName(ctx) }
+    val currentVersion = remember(ctx) { AppUpdateManager.getInstalledVersion(ctx) }
     val state by AppUpdateManager.stateFlow.collectAsState()
     val downloadRouteIdx by AppPrefs.updateDownloadRouteFlow.collectAsState()
     val activeRoute = AppUpdateLogic.DownloadRoute.fromIndex(downloadRouteIdx)
@@ -352,7 +352,7 @@ fun AppUpdateModal(
                                 onClick = {
                                     AppUpdateManager.openReleaseInBrowser(
                                         ctx,
-                                        s.release?.htmlUrl ?: AppUpdateLogic.ALL_RELEASES_WEB_URL,
+                                        s.release?.htmlUrl ?: AppUpdateManager.getUpdateChannel(ctx).releasesUrl,
                                     )
                                 },
                                 modifier = Modifier.weight(1f),

@@ -130,12 +130,13 @@ internal fun DexSettingsOverlay(
     val filteredCategories = remember(searchQuery, searchResults) {
         (filterDexSettingsCategories(searchQuery) + searchResults.map { it.category }).distinct()
     }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun selectResult(result: SettingId) {
+        focusManager.clearFocus()
         selectedCategory = result.category
         searchSequence += 1L
         searchTarget = SettingSearchTarget(result, searchSequence)
         phoneInDetail = true
-        searchQuery = ""
     }
 
     LaunchedEffect(Unit) {
@@ -158,22 +159,31 @@ internal fun DexSettingsOverlay(
             DexSettingsLayoutMode.COMPACT_PHONE -> maxWidth
         }
         val windowHeight = if (maximized) maxHeight else (maxHeight * 0.88f).coerceAtMost(680.dp)
-        val layoutMode = computeDexSettingsLayoutMode(windowWidth.value)
-        val aboutVisible = selectedCategory == DexSettingsCategory.ABOUT && uiState.dexSettingsFocused &&
-            (layoutMode != DexSettingsLayoutMode.COMPACT_PHONE || phoneInDetail)
-        val leaveAbout: () -> Unit = {
-            if (layoutMode == DexSettingsLayoutMode.COMPACT_PHONE) phoneInDetail = false else onDismiss()
+        val layoutMode = computeDexSettingsLayoutMode(windowWidth.value / density.fontScale.coerceAtLeast(1f))
+        val compact = layoutMode == DexSettingsLayoutMode.COMPACT_PHONE
+        val navigateBack: () -> Unit = {
+            when {
+                compact && phoneInDetail -> {
+                    phoneInDetail = false
+                    searchTarget = null
+                }
+                searchQuery.isNotEmpty() -> {
+                    searchQuery = ""
+                    searchTarget = null
+                }
+                else -> onDismiss()
+            }
         }
-        if (aboutVisible && LocalOnBackPressedDispatcherOwner.current != null) {
-            BackHandler(onBack = leaveAbout)
+        if (uiState.dexSettingsFocused && LocalOnBackPressedDispatcherOwner.current != null) {
+            BackHandler(onBack = navigateBack)
         }
         val outerShape = if (maximized) OpalShapes.compact else OpalShapes.panel
         val limitX = with(density) { ((maxWidth - windowWidth) / 2f).toPx() }.coerceAtLeast(0f)
         val limitY = with(density) { ((maxHeight - windowHeight) / 2f).toPx() }.coerceAtLeast(0f)
         val containerModifier = Modifier
             .onPreviewKeyEvent { event ->
-                if (aboutVisible && event.key == Key.Escape) {
-                    if (event.type == KeyEventType.KeyUp) leaveAbout()
+                if (uiState.dexSettingsFocused && event.key == Key.Escape) {
+                    if (event.type == KeyEventType.KeyUp) navigateBack()
                     true
                 } else false
             }
@@ -263,7 +273,7 @@ internal fun DexSettingsOverlay(
                         onSelectResult = ::selectResult,
                         categories = filteredCategories,
                         selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it; searchTarget = null; searchQuery = "" },
+                        onSelectCategory = { selectedCategory = it; searchTarget = null; phoneInDetail = true },
                         onDismiss = onDismiss,
                     ) { page ->
                         CompositionLocalProvider(LocalSettingSearchTarget provides searchTarget.takeIf { page == selectedCategory }) {
@@ -298,9 +308,8 @@ internal fun DexSettingsOverlay(
                             selectedCategory = cat
                             searchTarget = null
                             phoneInDetail = true
-                            searchQuery = ""
                         },
-                        onBackToList = { phoneInDetail = false },
+                        onBackToList = navigateBack,
                         onDismiss = onDismiss,
                     ) {
                         CompositionLocalProvider(LocalSettingSearchTarget provides searchTarget) {
@@ -343,6 +352,7 @@ private fun DexSettingsDualPaneLayout(
     val colors = LocalOpalColors.current
     val sidebarBg = if (colors.isDark) Color(0x30121723) else Color(0x77EEF1F6)
     val navScroll = rememberScrollState()
+    LaunchedEffect(searchQuery) { navScroll.scrollTo(0) }
     Row(modifier = Modifier.fillMaxSize()) {
         // Left frosted glass navigation sidebar
         Column(
@@ -413,13 +423,14 @@ private fun DexSettingsDualPaneLayout(
                 .fillMaxHeight()
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
+            val scrolls = DexSettingsCategory.entries.map { rememberScrollState() }
             AnimatedContent(
                 targetState = selectedCategory,
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) },
                 modifier = Modifier.fillMaxSize(),
                 label = "settingsPage",
             ) { page ->
-                val detailScroll = rememberScrollState()
+                val detailScroll = scrolls[page.ordinal]
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsPageHeader(page, isZh)
                     Column(
@@ -449,8 +460,8 @@ private fun DexSettingsPhoneLayout(
     detailContent: @Composable ColumnScope.(DexSettingsCategory) -> Unit,
 ) {
     val listScroll = rememberScrollState()
-    val detailScroll = rememberScrollState()
-    LaunchedEffect(selectedCategory, inDetail) { detailScroll.scrollTo(0) }
+    LaunchedEffect(searchQuery) { listScroll.scrollTo(0) }
+    val detailScroll = DexSettingsCategory.entries.map { rememberScrollState() }[selectedCategory.ordinal]
 
     Column(
         modifier = Modifier
@@ -589,10 +600,7 @@ private fun DexSettingsCategoryContent(
             bridge = bridge,
             isZh = isZh,
         )
-        DexSettingsCategory.AUDIO -> DexAudioSettingsSection(
-            bridge = bridge,
-            isZh = isZh,
-        )
+        DexSettingsCategory.AUDIO -> DexAudioSettingsSection(isZh)
         DexSettingsCategory.INPUT_IME -> DexInputImeSettingsSection(
             bridge = bridge,
             isZh = isZh,
@@ -619,7 +627,7 @@ private fun DexSettingResultList(results: List<SettingId>, isZh: Boolean, onSele
     if (results.isEmpty()) return
     OpalText(text = if (isZh) "设置项" else "Matching settings", color = OpalPalette.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
     results.forEach { result ->
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(OpalPalette.GlassSurface)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(OpalPalette.GlassSurface)
             .desktopMotionClick { onSelect(result) }.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -767,7 +775,8 @@ private fun settingsNavigationGroups(categories: List<DexSettingsCategory>, isZh
     listOf(
         (if (isZh) "个性化" else "Personalization") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK),
         (if (isZh) "工作空间" else "Workspace") to listOf(DexSettingsCategory.WINDOWS, DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
-        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
+        (if (isZh) "扩展" else "Extensions") to listOf(DexSettingsCategory.PLUGINS),
+        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
     ).map { (heading, entries) -> heading to entries.filter { it in categories } }.filter { it.second.isNotEmpty() }
 
 @Composable
@@ -783,13 +792,13 @@ private fun SettingsSearchField(query: String, onChange: (String) -> Unit, isZh:
 private fun SettingsNavRow(category: DexSettingsCategory, isZh: Boolean, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
     val meta = category.meta()
     val fill by animateColorAsState(if (selected) OpalPalette.ChipActiveFill else Color.Transparent, tween(160), label = "settingsNavSelection")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(fill)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(fill)
         .desktopMotionClick(onClick = onClick).padding(horizontal = 9.dp, vertical = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DexSettingsCategoryIconBadge(meta.glyph, meta.badgeColor, if (compact) 25.dp else 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             OpalText(meta.title(isZh), fontSize = if (compact) 13.sp else 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 2)
             if (!compact) OpalText(meta.subtitle(isZh), fontSize = 11.sp, color = OpalPalette.TextSecondary, maxLines = 2)
         }
         if (!compact) OpalText("›", color = OpalPalette.TextMuted, fontSize = 18.sp)

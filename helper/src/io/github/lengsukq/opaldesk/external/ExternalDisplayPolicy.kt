@@ -16,13 +16,21 @@ import kotlin.math.roundToInt
  * dismissals ("退出外接桌面" / "退出投屏"), and launch generations so async/delayed fallback
  * launches never reopen the external desktop after the user exits.
  */
-internal class ExternalAutoLaunchTracker {
+internal class ExternalAutoLaunchTracker(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+    companion object {
+        const val RETRY_DELAY_MS = 1_000L
+        private const val MAX_FAILURES = 3
+    }
     private var lastProjectedDisplayId: Int = -1
     private var userDismissedDisplayId: Int = -1
     private var launchGeneration: Long = 1L
     private var ready = false
-    private var failureDisplayId = -1
-    private var failureCount = 0
+    private data class Failure(val count: Int, val retryAfterMs: Long)
+    private val failures = mutableMapOf<Int, Failure>()
+
+    private fun retryAllowed(displayId: Int): Boolean = failures[displayId]?.let {
+        it.count < MAX_FAILURES && nowMs() >= it.retryAfterMs
+    } ?: true
 
     @Synchronized
     fun currentLaunchToken(): Long = launchGeneration
@@ -33,9 +41,10 @@ internal class ExternalAutoLaunchTracker {
         autoExternalEnabled: Boolean,
     ): Boolean {
         if (!autoExternalEnabled || primaryDisplayId <= 0) return false
+        if (lastProjectedDisplayId > 0 && !ready) return false
         if (primaryDisplayId == userDismissedDisplayId) return false
         if (primaryDisplayId == lastProjectedDisplayId) return false
-        if (primaryDisplayId == failureDisplayId && failureCount >= 3) return false
+        if (!retryAllowed(primaryDisplayId)) return false
         return true
     }
 
@@ -49,12 +58,12 @@ internal class ExternalAutoLaunchTracker {
         userInitiated: Boolean,
     ): Long {
         if (displayId <= 0) return -1L
+        // Even explicit taps must not invalidate a reservation already in flight.
+        if (lastProjectedDisplayId > 0 && !ready) return -1L
         if (!userInitiated && (displayId == userDismissedDisplayId || displayId == lastProjectedDisplayId)) return -1L
-        if (!userInitiated && displayId == failureDisplayId && failureCount >= 3) return -1L
+        if (!userInitiated && !retryAllowed(displayId)) return -1L
         if (userInitiated) {
             userDismissedDisplayId = -1
-            failureDisplayId = -1
-            failureCount = 0
         }
         lastProjectedDisplayId = displayId
         ready = false
@@ -77,8 +86,7 @@ internal class ExternalAutoLaunchTracker {
     fun markReady(displayId: Int, token: Long): Boolean {
         if (!isLaunchTokenActive(displayId, token)) return false
         ready = true
-        failureDisplayId = -1
-        failureCount = 0
+        failures.remove(displayId)
         return true
     }
 
@@ -98,11 +106,7 @@ internal class ExternalAutoLaunchTracker {
         lastProjectedDisplayId = -1
         ready = false
         launchGeneration++
-        if (failureDisplayId != displayId) {
-            failureDisplayId = displayId
-            failureCount = 0
-        }
-        failureCount++
+        failures[displayId] = Failure((failures[displayId]?.count ?: 0) + 1, nowMs() + RETRY_DELAY_MS)
         return true
     }
 
@@ -126,10 +130,7 @@ internal class ExternalAutoLaunchTracker {
         if (displayId == userDismissedDisplayId) {
             userDismissedDisplayId = -1
         }
-        if (displayId == failureDisplayId) {
-            failureDisplayId = -1
-            failureCount = 0
-        }
+        failures.remove(displayId)
     }
 
     @Synchronized
@@ -150,8 +151,7 @@ internal class ExternalAutoLaunchTracker {
         userDismissedDisplayId = -1
         launchGeneration++
         ready = false
-        failureDisplayId = -1
-        failureCount = 0
+        failures.clear()
     }
 }
 

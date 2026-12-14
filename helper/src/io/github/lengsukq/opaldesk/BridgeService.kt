@@ -29,6 +29,7 @@ import io.github.lengsukq.opaldesk.cast.PeerFloatingAppService
 import io.github.lengsukq.opaldesk.cast.WifiLowLatencyLock
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
+import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchTracker
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
@@ -45,12 +46,14 @@ import io.github.lengsukq.opaldesk.service.DisplayLaunchHelper
 import io.github.lengsukq.opaldesk.web.WebActivationService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
@@ -137,7 +140,7 @@ class BridgeService : Service() {
             if (ExternalAutoLaunchState.tracker.failLaunch(displayId, token)) {
                 DesktopSessionCoordinator.abortPhysicalLaunch(token)
                 OpalLogStore.w("OpalExtDesktop", "Physical launch failed displayId=$displayId token=$token")
-                BridgeClient.mainHandler.postDelayed({ requestExternalAutoScan() }, 750L)
+                BridgeClient.mainHandler.postDelayed({ requestExternalAutoScan() }, ExternalAutoLaunchTracker.RETRY_DELAY_MS)
             }
         }
 
@@ -178,17 +181,28 @@ class BridgeService : Service() {
             svc.handler.postDelayed({
                 if (activeInstance !== svc || !svc.foregroundPromoted || sUserStopping ||
                     BridgeClient.isBinderAliveFast() || AdbBootstrap.isBootstrapActive()) return@postDelayed
-                val shizuku = AppPrefs.isAutoShizukuEnabled(svc) &&
-                    io.github.lengsukq.opaldesk.adb.ShizukuBootstrap.isReadyAndGranted()
-                val root = AppPrefs.isAutoRootEnabled(svc) && AdbBootstrap.hasSuBinaryHint()
-                if (!shizuku && !root) return@postDelayed
-                if (!daemonRecoveryGate.tryBegin(android.os.SystemClock.elapsedRealtime())) {
-                    OpalLogStore.w("Service", "Daemon automatic recovery throttled; manual activation available")
-                    return@postDelayed
+                if (svc.daemonRecoveryJob?.isActive == true) return@postDelayed
+                svc.daemonRecoveryJob = svc.serviceScope.launch {
+                    // Binder ping can wait indefinitely for an unresponsive Shizuku process.
+                    val (shizukuReady, rootReady) = withContext(Dispatchers.IO) {
+                        val shizuku = AppPrefs.isAutoShizukuEnabled(svc) &&
+                            io.github.lengsukq.opaldesk.adb.ShizukuBootstrap.isReadyAndGranted()
+                        val root = AppPrefs.isAutoRootEnabled(svc) && AdbBootstrap.hasSuBinaryHint()
+                        shizuku to root
+                    }
+                    if (activeInstance !== svc || !svc.foregroundPromoted || sUserStopping ||
+                        BridgeClient.isBinderAliveFast() || AdbBootstrap.isBootstrapActive()) return@launch
+                    val shizuku = shizukuReady && AppPrefs.isAutoShizukuEnabled(svc)
+                    val root = rootReady && AppPrefs.isAutoRootEnabled(svc)
+                    if (!shizuku && !root) return@launch
+                    if (!daemonRecoveryGate.tryBegin(android.os.SystemClock.elapsedRealtime())) {
+                        OpalLogStore.w("Service", "Daemon automatic recovery throttled; manual activation available")
+                        return@launch
+                    }
+                    OpalLogStore.i("Service", "Recovering unexpectedly stopped daemon")
+                    if (shizuku) AdbBootstrap.shizukuBootstrapAsync(svc, markAutoShizuku = false, listener = null)
+                    else AdbBootstrap.rootBootstrapAsync(svc, markAutoRoot = false, listener = null)
                 }
-                OpalLogStore.i("Service", "Recovering unexpectedly stopped daemon")
-                if (shizuku) AdbBootstrap.shizukuBootstrapAsync(svc, markAutoShizuku = false, listener = null)
-                else AdbBootstrap.rootBootstrapAsync(svc, markAutoRoot = false, listener = null)
             }, 1500L)
         }
 
@@ -259,6 +273,7 @@ class BridgeService : Service() {
                 )
                 return
             }
+            logPrimaryDisplayConfiguration(ctx, "before_launch", displayId)
             val isWireless = transport == ExternalDisplayTransport.WIRELESS_TV
             val displayFlags = activeInstance?.displayManager?.let { dm ->
                 runCatching { dm.getDisplay(displayId)?.flags }.getOrNull()
@@ -490,6 +505,7 @@ class BridgeService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var daemonRecoveryJob: Job? = null
     private var senderWifiLowLatencyLock: WifiLowLatencyLock? = null
     private var displayManager: DisplayManager? = null
     private var mediaRouter: MediaRouter? = null

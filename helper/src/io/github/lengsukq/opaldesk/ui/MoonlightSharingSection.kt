@@ -43,7 +43,12 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
             delay(if(latest.enabled)1000 else 3000)
         }
     }
-    if(!state.available)return
+    if(!state.available){
+        OpalText(text=if(isZh)"Moonlight 服务暂不可用，请确认插件已安装、引擎已连接；必要时重启引擎。"
+            else "Moonlight unavailable. Confirm the plugin is installed and engine connected; restart the engine if needed.",
+            fontSize=12.sp,color=OpalPalette.TextMuted)
+        return
+    }
     fun command(op:Int,id:String="",pin:String=""){
         if(busy)return
         busy=true
@@ -54,6 +59,8 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
                 if(result.isNotEmpty()){
                     val message=when(result){
                         "lan_unavailable"->if(isZh)"请连接 Wi-Fi 或局域网网线" else "Connect to a local Wi-Fi or Ethernet network"
+                        "plugin_unavailable"->if(isZh)"Moonlight 插件未安装或不可用，请检查插件中心" else "Moonlight plugin unavailable; check the plugin center"
+                        "session_busy"->if(isZh)"请先结束其他投屏会话" else "End the other casting session first"
                         "expired"->if(isZh)"配对请求已失效，请重试" else "Pairing expired; try again"
                         else->if(isZh)"操作失败，请检查引擎、局域网和日志" else "Operation failed; check engine, LAN and logs"
                     }
@@ -68,6 +75,9 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
             subtitle=if(isZh)"将本机 DeX 桌面发送到 Moonlight 客户端，仅限局域网" else "Send this DeX desktop to Moonlight clients on the LAN",
             checked=state.enabled,enabled=connected&&onPhone&&!busy&&(!role.isReceiving||state.enabled),
             onCheckedChange={enabled->if(!enabled||!OpalPeerCastMutex.isReceivingActive)command(if(enabled)1 else 2)})
+        if(!state.enabled)OpalText(text=if(isZh)"普通无线投屏不会启动 Moonlight 服务，请在此处单独启用。"
+            else "Regular Wi-Fi casting does not start Moonlight. Enable it here separately.",
+            fontSize=11.sp,color=OpalPalette.TextMuted)
         if(!onPhone)OpalText(text=if(isZh)"请在手机主屏启用服务及批准配对。" else "Enable and approve pairing on the phone screen.",
             fontSize=11.sp,color=OpalPalette.TextMuted)
         if(state.enabled){
@@ -107,7 +117,8 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
             OpalText(text=if(isZh)"在 Moonlight 添加此 IP，选择 OpalDesk DeX。首次连接时，将客户端显示的四位 PIN 输入手机。"
                 else "Add this IP in Moonlight and select OpalDesk DeX. Enter the client's four-digit PIN on the phone.",
                 fontSize=11.sp,color=OpalPalette.TextMuted)
-            if(!state.discovered)OpalText(text=if(isZh)"自动发现尚未就绪，可手动添加 IP。" else "Discovery unavailable; add IP manually.",
+            OpalText(text=if(state.discovered){if(isZh)"局域网自动发现已注册" else "LAN discovery registered"}
+                else {if(isZh)"自动发现尚未就绪，请在 Moonlight 中手动添加上方 IP，并确认两端位于同一局域网。" else "Discovery pending; add the IP above manually and ensure both devices are on the same LAN."},
                 fontSize=11.sp,color=OpalPalette.TextMuted)
             OpalText(text=if(isZh)"内测：分辨率和编码取决于设备能力。音视频及控制消息加密；仅在可信网络使用。"
                 else "Preview: resolution and codec depend on device capabilities. Encrypted video, audio and control; use trusted LANs.",

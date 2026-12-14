@@ -21,6 +21,10 @@ class IccoaExtensionImpl : ProjectionProvider {
             "30", listOf(Choice("30","30","30"), Choice("60","60","60")),0,0,0),
         Option("bitrate", Kind.SLIDER, "最高码率 (Mbps)", "Bitrate limit (Mbps)", "", "",
             "8", emptyList(), 2, 30, 1),
+        Option(REMOTE_CCCD, Kind.SWITCH, "写入车机蓝牙通知配置（CCCD）", "Write receiver Bluetooth notification settings (CCCD)",
+            "默认关闭。仅在输入配对码后一直收不到车机网络信息时尝试开启，重新连接生效。",
+            "Off by default. Try enabling if no network offer arrives after pairing. Reconnect to apply.",
+            "false", emptyList(),0,0,0),
         Option("audio", Kind.SWITCH, "桌面应用声音", "Desktop audio", "", "", "true", emptyList(),0,0,0),
         Option("touch", Kind.SWITCH, "车机反向控制", "Head unit input", "", "", "true", emptyList(),0,0,0),
         Option("offset_x", Kind.SLIDER, "触控水平偏移 (px)", "Touch X offset (px)", "", "", "0", emptyList(),-100,100,1),
@@ -191,16 +195,19 @@ private class TouchTarget(private val host: ProjectionResources, settings: Map<S
     fun apply(t: CarTouch) {
         val count = if (t.x2 >= 0) 2 else 1
         val prior = last
+        if (t.index !in 0 until count) { cancel(); return }
         when (t.action) {
-            0 -> { cancel(); first=0; downTime=SystemClock.uptimeMillis(); require(count == 1) }
-            5 -> { require(prior != null && prior.x2 < 0 && count == 2); if (t.index == 0) first = 1-first }
-            6 -> require(prior != null && prior.x2 >= 0 && count == 2)
-            1 -> require(prior != null && prior.x2 < 0 && count == 1)
+            0 -> { cancel(); if (count != 1) return; first=0; downTime=SystemClock.uptimeMillis() }
+            5 -> {
+                if (prior == null || prior.x2 >= 0 || count != 2) { cancel(); return }
+                if (t.index == 0) first = 1-first
+            }
+            6 -> if (prior == null || prior.x2 < 0 || count != 2) { cancel(); return }
+            1 -> if (prior == null || prior.x2 >= 0 || count != 1) { cancel(); return }
             2 -> if (prior == null || (prior.x2 >= 0) != (count == 2)) return
             3 -> if (prior == null) return
             else -> return
         }
-        require(t.index in 0 until count)
         val props = Array(count) { i -> MotionEvent.PointerProperties().apply {
             id = if (i == 0) first else 1-first
             toolType = MotionEvent.TOOL_TYPE_FINGER
@@ -208,11 +215,16 @@ private class TouchTarget(private val host: ProjectionResources, settings: Map<S
         val points = Array(count) { i -> MotionEvent.PointerCoords().apply {
             x = ((if(i==0) t.x else t.x2)+dx).coerceIn(0,host.width()-1).toFloat()
             y = ((if(i==0) t.y else t.y2)+dy).coerceIn(0,host.height()-1).toFloat()
-            pressure=1f; size=1f
+            pressure = t.pressureFor(i); size = 0.1f
         } }
         val event = MotionEvent.obtain(downTime,SystemClock.uptimeMillis(),t.action or (t.index shl 8),
             count,props,points,0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
-        try { host.injectMotion(event) } finally { event.recycle() }
+        val accepted = try { host.injectMotion(event) } finally { event.recycle() }
+        if (!accepted) {
+            if (t.action != 3) cancel()
+            last = null
+            return
+        }
         last = when (t.action) {
             1,3 -> null
             6 -> {

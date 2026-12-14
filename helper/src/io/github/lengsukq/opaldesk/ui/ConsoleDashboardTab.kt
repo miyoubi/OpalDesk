@@ -164,6 +164,10 @@ fun ConsoleDashboardTab(
             },
         )
 
+        if (!status.connected) {
+            DashboardFaqCard(onOpenFaq, activationHelp = true)
+        }
+
         // Urgent touch-blocked callout ONLY shown on Home if input injection is actually blocked
         if (status.connected && status.injectStatus == BridgeProtocol.InputBackend.STATUS_BLOCKED) {
             TouchInputTroubleshootingTipCard(
@@ -280,17 +284,8 @@ fun ConsoleDashboardTab(
         if (!status.restartRequired) {
             UpgradeReactivateTipCard(status.connected, onOpenActivation)
         }
-        MacGlassSectionCard(
-            modifier = Modifier.fillMaxWidth()
-                .clip(OpalShapes.card)
-                .clickable(role = Role.Button, onClick = onOpenFaq),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                OpalText(stringResource(R.string.dash_faq_entry_title), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                OpalText(stringResource(R.string.dash_faq_entry_sub), fontSize = 12.sp, color = OpalPalette.TextSecondary)
-            }
-        }
+        if (status.connected) DashboardFaqCard(onOpenFaq)
+
 
         // Version and community belong with Help, not next to the main launch action.
         HostConsoleFooterMeta(currentVersion = currentVersion, onCommunity = { joinOpalDeskQqChannel(ctx) })
@@ -358,3 +353,24 @@ internal fun HostQuickActionPair(
 
 internal fun stackHostActions(availableWidthDp: Float, fontScale: Float): Boolean =
     availableWidthDp < 340f * fontScale.coerceAtLeast(1f)
+
+
+@Composable
+internal fun DashboardFaqCard(onOpenFaq: () -> Unit, activationHelp: Boolean = false) {
+    MacGlassSectionCard(
+        modifier = Modifier.fillMaxWidth()
+            .clip(OpalShapes.card)
+            .clickable(role = Role.Button, onClick = onOpenFaq),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                OpalText(stringResource(R.string.dash_faq_entry_title), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                OpalText(stringResource(if (activationHelp) R.string.faq_activation_help else R.string.dash_faq_entry_sub),
+                    fontSize = 12.sp, color = OpalPalette.TextSecondary)
+            }
+            OpalText("›", fontSize = 22.sp, color = OpalPalette.AccentBlue)
+        }
+    }
+}

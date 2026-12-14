@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.net.InterfaceAddress;
@@ -15,9 +18,9 @@ final class GameStreamLanDiscovery {
         Endpoint(Inet4Address address,int prefix){this.address=address;this.prefix=prefix;}
     }
 
-    static synchronized Endpoint selectEndpoint() throws Exception {
-        Endpoint found;
-        try { found = scan(); } catch (Exception transientFailure) { found = null; }
+    static synchronized Endpoint selectEndpoint(Context context) throws Exception {
+        Endpoint found=activePhysicalEndpoint(context);
+        if(found==null)try { found = scan(); } catch (Exception transientFailure) { found = null; }
         if (found != null) {
             lastGood = found;
             return found;
@@ -25,6 +28,27 @@ final class GameStreamLanDiscovery {
         // Enumeration can miss Wi-Fi briefly during roaming/CPU spikes; reuse a verified address.
         if (lastGood != null && isLocalLanAddress(lastGood.address, lastGood.prefix)) return lastGood;
         lastGood = null;
+        return null;
+    }
+
+    private static Endpoint activePhysicalEndpoint(Context context) {
+        if(context==null)return null;
+        try{
+            ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+            if(manager==null)return null;
+            var network=manager.getActiveNetwork();
+            if(network==null)return null;
+            var caps=manager.getNetworkCapabilities(network);
+            var link=manager.getLinkProperties(network);
+            if(caps==null||link==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    ||(!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))return null;
+            for(var a:link.getLinkAddresses()){
+                if(a.getAddress() instanceof Inet4Address&&a.getAddress().isSiteLocalAddress()
+                        &&a.getPrefixLength()>=8&&a.getPrefixLength()<=32
+                        &&isLocalLanAddress((Inet4Address)a.getAddress(),a.getPrefixLength()))
+                    return new Endpoint((Inet4Address)a.getAddress(),a.getPrefixLength());
+            }
+        }catch(RuntimeException ignored){}
         return null;
     }
 
@@ -65,7 +89,7 @@ final class GameStreamLanDiscovery {
             NetworkInterface nic=NetworkInterface.getByInetAddress(addr);
             if(nic==null||!nic.isUp()||nic.isLoopback()||nic.isVirtual())return false;
             String name=nic.getName();
-            if(!name.startsWith("wlan")&&!name.startsWith("swlan")&&!name.startsWith("eth"))return false;
+            if(!name.startsWith("wlan")&&!name.startsWith("swlan")&&(!name.startsWith("eth")||NetworkInterfaceClassifier.isUsbTetheringInterface(name)))return false;
             for(InterfaceAddress entry:nic.getInterfaceAddresses())
                 if(addr.equals(entry.getAddress())&&prefix==entry.getNetworkPrefixLength())return true;
         }catch(Exception ignored){}

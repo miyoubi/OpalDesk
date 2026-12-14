@@ -10,6 +10,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +66,28 @@ object AppUpdateManager {
     private val downloadCancelFlag = AtomicBoolean(false)
     private val startupCheckScheduled = AtomicBoolean(false)
 
+    private const val CHANNEL_KEY = "app_update_channel"
+
+    fun getUpdateChannel(ctx: Context): AppUpdateLogic.UpdateChannel {
+        val prefs = AppPrefs.sharedPrefs(ctx)
+        return prefs?.getString(CHANNEL_KEY, null)?.let {
+            AppUpdateLogic.UpdateChannel.entries.firstOrNull { channel -> channel.name == it }
+        } ?: AppUpdateLogic.defaultChannel(BuildConfig.OPAL_BUILD_BATCH)
+    }
+
+    fun switchUpdateChannel(ctx: Context, channel: AppUpdateLogic.UpdateChannel): Boolean {
+        if (downloadInFlight.get() || checkInFlight.get()) return false
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(CHANNEL_KEY, channel.name)?.apply()
+        _startupReminder.value = null
+        AppPrefs.setUpdateReminderUntilMs(ctx, 0L)
+        _stateFlow.value = UpdateState.Idle
+        checkForUpdates(ctx, userInitiated = true)
+        return true
+    }
+
+    fun getInstalledVersion(ctx: Context): String =
+        AppUpdateLogic.installedVersion(getCurrentVersionName(ctx), BuildConfig.OPAL_BUILD_BATCH)
+
     fun getCurrentVersionName(ctx: Context): String {
         return try {
             val pm = ctx.packageManager
@@ -108,14 +131,15 @@ object AppUpdateManager {
         Thread({
             try {
                 cleanupStaleCachedApks(appCtx)
-                val currentVersion = getCurrentVersionName(appCtx)
-                val latest = fetchLatestRelease(currentVersion)
+                val currentVersion = getInstalledVersion(appCtx)
+                val channel = getUpdateChannel(appCtx)
+                val latest = fetchLatestRelease(currentVersion, channel)
                 val now = System.currentTimeMillis()
                 AppPrefs.setLastUpdateCheckMs(appCtx, now)
 
                 if (latest == null) {
                     _stateFlow.value = if (userInitiated) {
-                        UpdateState.Error("未找到可用的正式版发布信息，请稍后再试")
+                        UpdateState.Error("未找到当前更新通道的可用发布信息，请稍后再试")
                     } else {
                         prevState
                     }
@@ -165,7 +189,7 @@ object AppUpdateManager {
 
         Thread({
             val updatesDir = File(appCtx.cacheDir, "updates").apply { mkdirs() }
-            val safeName = release.apkAssetName.ifBlank { "OpalDesk_${release.tagName}.apk" }
+            val safeName = "${release.tagName}_${release.apkAssetName.ifBlank { "OpalDesk.apk" }}"
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
             val finalFile = File(updatesDir, safeName)
             val partFile = File(updatesDir, "$safeName.part")
@@ -323,22 +347,22 @@ object AppUpdateManager {
         }
     }
 
-    private fun fetchLatestRelease(currentVersion: String): AppUpdateLogic.ReleaseInfo? {
+    private fun fetchLatestRelease(currentVersion: String, channel: AppUpdateLogic.UpdateChannel): AppUpdateLogic.ReleaseInfo? {
         val userAgent = "OpalDesk/$currentVersion"
         var conn: HttpURLConnection? = null
         try {
             conn = openValidatedHttpsGet(
-                urlStr = AppUpdateLogic.LATEST_RELEASE_API_URL,
+                urlStr = channel.apiUrl,
                 accept = "application/vnd.github+json",
                 userAgent = userAgent,
             )
             val code = conn.responseCode
             if (code in 200..299) {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                return AppUpdateLogic.parseLatestReleaseJson(body)
+                return if (channel == AppUpdateLogic.UpdateChannel.BETA) AppUpdateLogic.parseBetaReleaseList(body) else AppUpdateLogic.parseLatestReleaseJson(body)
             }
             if (code == 403 || code == 429) {
-                return fetchLatestReleaseViaWebRedirect(userAgent)
+                return if (channel == AppUpdateLogic.UpdateChannel.STABLE) fetchLatestReleaseViaWebRedirect(userAgent) else null
             }
             if (code == 404) return null
             throw IllegalStateException("GitHub API HTTP $code")
@@ -414,7 +438,7 @@ object AppUpdateManager {
     private fun resolveCachedApkFile(ctx: Context, release: AppUpdateLogic.ReleaseInfo): File? {
         val updatesDir = File(ctx.cacheDir, "updates")
         if (!updatesDir.isDirectory) return null
-        val safeName = release.apkAssetName.ifBlank { "OpalDesk_${release.tagName}.apk" }
+        val safeName = "${release.tagName}_${release.apkAssetName.ifBlank { "OpalDesk.apk" }}"
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
         val file = File(updatesDir, safeName)
         return if (file.isFile) file else null
@@ -430,6 +454,20 @@ object AppUpdateManager {
         }
         if (release.apkSizeBytes > 0L && file.length() != release.apkSizeBytes) {
             return "安装包大小校验异常，请重试"
+        }
+        if (!release.apkSha256.isNullOrBlank()) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            if (!digest.digest().joinToString("") { "%02x".format(it) }.equals(release.apkSha256, ignoreCase = true)) {
+                return "安装包 SHA-256 校验未通过，请重新下载"
+            }
         }
         val info = try {
             val pm = ctx.packageManager
@@ -452,7 +490,7 @@ object AppUpdateManager {
         try {
             val updatesDir = File(ctx.cacheDir, "updates")
             if (!updatesDir.isDirectory) return
-            val cur = getCurrentVersionName(ctx)
+            val cur = getInstalledVersion(ctx)
             updatesDir.listFiles()?.forEach { f ->
                 if (f.name.endsWith(".part")) {
                     f.delete()

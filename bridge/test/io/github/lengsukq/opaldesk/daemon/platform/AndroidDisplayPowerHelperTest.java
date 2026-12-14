@@ -19,6 +19,50 @@ import static org.junit.Assert.assertTrue;
 
 public class AndroidDisplayPowerHelperTest {
 
+    @Test
+    public void repeatedBlackoutWithoutEvdevStaysOffUntilExplicitWake() {
+        FakeDisplayPowerBackend backend = new FakeDisplayPowerBackend();
+        FakeBlackOverlay overlay = new FakeBlackOverlay();
+        AndroidDisplayPowerHelper helper = new AndroidDisplayPowerHelper(null, backend,
+                new HostScreenWakeMonitor((gen, onWake) -> {}, () -> false));
+        helper.configurePseudoBlackout(() -> false, () -> true, overlay);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.isHostScreenOff());
+        assertEquals(1, overlay.showCalls);
+        assertEquals(0, backend.surfaceOffCalls);
+        assertEquals(0, backend.surfaceOnCalls);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(true));
+        assertFalse(helper.isHostScreenOff());
+        assertEquals(1, overlay.hideCalls);
+        assertEquals(0, backend.surfaceOnCalls);
+    }
+
+    @Test
+    public void idleHostCanUseSafePseudoBlackoutButPendingSessionCannot() {
+        FakeDisplayPowerBackend backend = new FakeDisplayPowerBackend();
+        FakeBlackOverlay overlay = new FakeBlackOverlay();
+        io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership gate =
+                new io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership();
+        AndroidDisplayPowerHelper helper = new AndroidDisplayPowerHelper(null, backend,
+                new HostScreenWakeMonitor((gen, onWake) -> {}, () -> false));
+        helper.configurePseudoBlackout(() -> false, gate::mayLaunchPhysical, overlay);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.isHostScreenOff());
+        assertEquals(0, backend.surfaceOffCalls);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(true));
+        long reservation = gate.reservePhysicalLaunch(20);
+        assertTrue(reservation > 0);
+        assertFalse(helper.setPrimaryPhysicalDisplayPower(false));
+        gate.cancelPhysicalLaunch(reservation);
+        assertTrue(helper.beginMirrorCapture());
+        assertFalse(helper.setPrimaryPhysicalDisplayPower(false));
+        helper.endMirrorCapture();
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.notifyHostBlackoutDismissed("active"));
+        assertFalse(helper.isHostScreenOff());
+    }
+
     private static final class FakeBlackOverlay implements AndroidDisplayPowerHelper.BlackOverlay {
         boolean showOk = true;
         boolean hideOk = true;

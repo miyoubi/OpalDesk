@@ -26,6 +26,16 @@ public final class AirPlayRtspSession implements AutoCloseable {
         eventsClaimed = true;
         return new byte[][]{sessionKeys.eventKey(true), sessionKeys.eventKey(false)};
     }
+
+    public synchronized AirPlayPairVerify.TrustedPeer setupWithCode(AirPlayPairVerify.Identity identity,byte[] publicKey,AirPlayPairSetup.CodeProvider provider)
+            throws IOException,GeneralSecurityException {
+        if(closed.get()||attempted||setupAttempted)throw new IOException("setup unavailable");
+        setupAttempted=true;
+        try {
+            return AirPlayPairSetup.setupWithCode(identity,publicKey,provider,body ->
+                    exchange("POST","/pair-setup",Map.of("Content-Type","application/octet-stream"),body,false).body());
+        } catch(IOException|GeneralSecurityException|RuntimeException e){close();throw e;}
+    }
     private AirPlayPairVerify.Keys sessionKeys;
     private final Set<Long> streamIds = new HashSet<>();
 

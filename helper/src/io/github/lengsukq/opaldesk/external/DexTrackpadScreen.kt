@@ -373,7 +373,8 @@ internal fun DexTrackpadScreen(
                     )
                 } else {
                     TrackpadTopBar(label, monitorSummary, ready, mode, createAirMouseTarget != null,
-                        short = short && landscape, onMode = ::changeMode, onSettings = ::openSettings)
+                        short = short && landscape, onMode = ::changeMode, onSettings = ::openSettings,
+                        onConsole = { cleanup(); onOpenConsole() })
                     if (mode == TrackpadMode.AIR && airTarget != null) {
                         Box(Modifier.weight(1f)) {
                             AirMousePanel(airTarget, monitorSummary, onTrackpad = { changeMode(TrackpadMode.TOUCHPAD) },

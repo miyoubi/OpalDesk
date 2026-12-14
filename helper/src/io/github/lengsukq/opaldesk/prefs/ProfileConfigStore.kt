@@ -63,6 +63,23 @@ data class DisplayTargetIdentity(
     val defaultSlotId: Int,
 )
 
+/** Device-specific display preferences; null supersample preserves the legacy daemon value until first connection. */
+data class SlotDisplayPreferences(
+    val desktopUiScale: Float = 1.25f,
+    val windowSupersampleMode: Int? = null,
+    val autoBlackout: Boolean = false,
+    val pseudoBlackout: Boolean = false,
+    val audioBitrate: Int = 256_000,
+    val trackpadSensitivity: Float = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY,
+) {
+    fun normalized() = copy(
+        desktopUiScale = DesktopScalePolicy.sanitize(desktopUiScale, external = true),
+        windowSupersampleMode = windowSupersampleMode?.takeIf { it in BridgeProtocol.WindowSupersample.COMPAT..BridgeProtocol.WindowSupersample.NATIVE_1X },
+        audioBitrate = if (audioBitrate in listOf(128_000, 256_000, 320_000)) audioBitrate else 256_000,
+        trackpadSensitivity = trackpadSensitivity.takeIf { it.isFinite() }?.coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY) ?: AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY,
+    )
+}
+
 data class WorkspaceProfileConfig(
     val id: Int,
     val name: String,
@@ -82,6 +99,7 @@ data class WorkspaceProfileConfig(
     val appWindowBounds: Map<String, SavedAppWindowBounds> = emptyMap(),
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
     val stageWorkspace: SavedStageWorkspace? = null,
+    val displayPreferences: SlotDisplayPreferences = SlotDisplayPreferences(),
 ) {
     val isLocalOnlySlot: Boolean
         get() = id == 0
@@ -226,6 +244,31 @@ object ProfileConfigStore {
         return DisplayTargetIdentity(key = "local", label = "本机桌面", defaultSlotId = 0)
     }
 
+    /** Save only the edited display fields; never commit unrelated unsaved layout changes. */
+    fun persistSlotDisplayPreferences(ctx: Context?, transform: (SlotDisplayPreferences) -> SlotDisplayPreferences): WorkspaceProfileConfig {
+        hydrate(ctx)
+        return synchronized(lock) {
+            val cur = _stateFlow.value
+            val updated = cur.workingConfig.copy(displayPreferences = transform(cur.workingConfig.displayPreferences).normalized())
+            val slots = cur.slots.map { slot -> if (slot.id == cur.activeSlotId) slot.copy(displayPreferences = updated.displayPreferences) else slot }
+            persistSlotsLocked(ctx, cur.copy(slots = slots, workingConfig = updated))
+            updated
+        }
+    }
+
+    /** The previous global supersample lived only in the daemon; seed all not-yet-migrated slots once. */
+    fun inheritLegacySupersample(ctx: Context?, mode: Int) {
+        hydrate(ctx)
+        if (mode !in 0..2) return
+        synchronized(lock) {
+            val cur = _stateFlow.value
+            if (cur.slots.none { it.displayPreferences.windowSupersampleMode == null } && cur.workingConfig.displayPreferences.windowSupersampleMode != null) return
+            fun inherit(p: WorkspaceProfileConfig) = if (p.displayPreferences.windowSupersampleMode == null)
+                p.copy(displayPreferences = p.displayPreferences.copy(windowSupersampleMode = mode)) else p
+            persistSlotsLocked(ctx, cur.copy(slots = cur.slots.map(::inherit), workingConfig = inherit(cur.workingConfig)))
+        }
+    }
+
     /** Persist only this display preference, not unrelated unsaved workspace changes. */
     fun persistWorkingAppDisplayPreference(ctx: Context?, pkg: String, preference: Int): WorkspaceProfileConfig {
         hydrate(ctx)
@@ -284,27 +327,37 @@ object ProfileConfigStore {
         if (hydrated || ctx == null) return
         synchronized(lock) {
             if (hydrated) return
+            AppPrefs.hydrateFlows(ctx)
+            val legacy = SlotDisplayPreferences(
+                desktopUiScale = AppPrefs.externalUiScaleFlow.value,
+                trackpadSensitivity = AppPrefs.trackpadSensitivityFlow.value,
+                autoBlackout = AppPrefs.autoBlackoutOnCastFlow.value,
+                pseudoBlackout = CastAndCompanionPrefs.pseudoBlackoutFlow.value,
+                audioBitrate = CastAndCompanionPrefs.castAudioBitrateFlow.value,
+            ).normalized()
             val file = File(ctx.applicationContext.filesDir, STORE_FILE_NAME)
             val loaded = if (file.isFile) {
                 try {
-                    fromJson(file.readText(StandardCharsets.UTF_8))
+                    ProfileConfigCodec.fromJson(file.readText(StandardCharsets.UTF_8), legacy)
                 } catch (_: Throwable) {
                     null
                 }
             } else {
                 null
             }
-            if (loaded != null) {
-                _stateFlow.value = loaded
-            }
-            _stateFlow.value = _stateFlow.value.copy(loadRevision = _stateFlow.value.loadRevision + 1)
+            val inherited = defaultSlots().map { it.copy(displayPreferences = legacy) }
+            val initial = loaded ?: ProfileStoreState(slots = inherited, workingConfig = inherited.first())
             hydrated = true
+            // Never overwrite an existing unreadable profile file merely by starting the app.
+            persistSlotsLocked(if (file.isFile && loaded == null) null else ctx, initial.copy(loadRevision = _stateFlow.value.loadRevision + 1))
             DesktopWidgetStore.switchSlot(ctx, _stateFlow.value.activeSlotId)
         }
     }
 
     private fun persistSlotsLocked(ctx: Context?, next: ProfileStoreState) {
         _stateFlow.value = next
+        DisplayAndInputPrefs.applySlotDisplayPreferences(next.workingConfig.displayPreferences)
+        CastAndCompanionPrefs.applySlotDisplayPreferences(next.workingConfig.displayPreferences)
         if (ctx == null) return
         try {
             val dir = ctx.applicationContext.filesDir
@@ -321,8 +374,7 @@ object ProfileConfigStore {
 
     /**
      * Loads a saved slot (`0..4`) into [workingConfig] and remembers it as the active slot.
-     * Note: [AppPrefs.externalUiScaleFlow] is intentionally NOT overwritten here so desktop UI scale
-     * persists across exits, slot switches, and display target changes.
+     * Slot display preferences are published atomically with the active profile.
      */
     fun loadSlot(ctx: Context?, slotId: Int): WorkspaceProfileConfig {
         hydrate(ctx)
@@ -435,6 +487,7 @@ object ProfileConfigStore {
         ctx: Context?,
         targetFps: Int,
         windowDpiScalePct: Int,
+        windowSupersampleMode: Int = -1,
     ): WorkspaceProfileConfig {
         hydrate(ctx)
         val validFps = if (targetFps == 0 || targetFps in 30..165) targetFps else 0
@@ -445,10 +498,12 @@ object ProfileConfigStore {
                 id = cur.activeSlotId,
                 targetFps = validFps,
                 windowDpiScalePct = validDpiPct,
+                displayPreferences = cur.workingConfig.displayPreferences.copy(windowSupersampleMode = windowSupersampleMode.takeIf { it in 0..2 } ?: cur.workingConfig.displayPreferences.windowSupersampleMode),
             )
             val nextSlots = cur.slots.map { slot ->
                 if (slot.id == cur.activeSlotId) {
-                    slot.copy(targetFps = validFps, windowDpiScalePct = validDpiPct)
+                    slot.copy(targetFps = validFps, windowDpiScalePct = validDpiPct,
+                        displayPreferences = slot.displayPreferences.copy(windowSupersampleMode = windowSupersampleMode.takeIf { it in 0..2 } ?: slot.displayPreferences.windowSupersampleMode))
                 } else {
                     slot
                 }

@@ -89,6 +89,17 @@ internal fun DexAboutSettingsSection() {
         AboutValueRow(stringResource(R.string.dex_about_version), BuildConfig.VERSION_NAME, SettingId.VERSION)
         DexSettingsDivider()
         AboutValueRow(stringResource(R.string.dex_about_build), BuildConfig.VERSION_CODE.toString(), SettingId.BUILD)
+        DexSettingsDivider()
+        OpalButton(
+            label = SettingId.UPDATES.title(context.resources.configuration.locales[0].language == "zh"),
+            modifier = Modifier.fillMaxWidth().settingSearchHighlight(SettingId.UPDATES),
+            onClick = {
+                context.startActivity(io.github.lengsukq.opaldesk.MainActivity.createLaunchIntent(
+                    context, fromDesktop = true, bypassAutoEnterDex = true, focusTab = 2,
+                    focusSectionKey = io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys.APP_UPDATE_GUIDE,
+                ))
+            },
+        )
     }
     val repo = OpalGuidePolicy.GITHUB_REPO_URL
     var copyNotice by remember { mutableStateOf<Int?>(null) }

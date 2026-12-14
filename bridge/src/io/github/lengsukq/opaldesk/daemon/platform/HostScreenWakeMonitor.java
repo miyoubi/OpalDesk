@@ -115,14 +115,17 @@ public final class HostScreenWakeMonitor {
     }
 
     private static boolean probeReadableWakeDevice() {
-        for (DeviceSpec spec : discoverWakeDevices()) {
+        List<DeviceSpec> candidates = discoverWakeDevices();
+        int readable = 0;
+        for (DeviceSpec spec : candidates) {
             try (FileInputStream ignored = new FileInputStream(spec.path)) {
-                return true;
+                readable++;
             } catch (IOException | SecurityException ignored) {
                 // A discovered node is not necessarily readable by the daemon.
             }
         }
-        return false;
+        System.out.println("OPALDESK_WAKE_PREFLIGHT candidates=" + candidates.size() + " readable=" + readable);
+        return readable > 0;
     }
 
     public boolean isActive() {
@@ -288,8 +291,52 @@ public final class HostScreenWakeMonitor {
      * without vendor hardcodes.
      */
     private static List<DeviceSpec> discoverWakeDevices() {
-        String dump = ShellCommand.runOutput("getevent", "-p");
-        return parseWakeDevicesFromDump(dump);
+        ShellCommand.Result result = ShellCommand.runWithTimeout(new String[]{"/system/bin/getevent", "-p"}, 3000L);
+        List<DeviceSpec> devices = parseWakeDevicesFromDump(result.output);
+        // getevent enumeration can be incomplete despite readable sysfs capability metadata.
+        int wordBits = android.os.Build.SUPPORTED_64_BIT_ABIS != null
+                && android.os.Build.SUPPORTED_64_BIT_ABIS.length > 0 ? 64 : 32;
+        List<DeviceSpec> sysfs;
+        try { sysfs = discoverSysfsWakeDevices(new File(SYSFS_INPUT_ROOT), wordBits); }
+        catch (RuntimeException denied) {
+            System.err.println("OPALDESK_WAKE_SYSFS_UNAVAILABLE " + denied.getClass().getSimpleName());
+            sysfs = java.util.Collections.emptyList();
+        }
+        java.util.LinkedHashMap<String, DeviceSpec> combined = new java.util.LinkedHashMap<>();
+        for (DeviceSpec spec : devices) combined.put(spec.path, spec);
+        for (DeviceSpec spec : sysfs) combined.merge(spec.path, spec, (a, b) ->
+                new DeviceSpec(a.path, a.name, a.isTouch || b.isTouch, a.isVolumeKey || b.isVolumeKey));
+        System.out.println("OPALDESK_WAKE_DISCOVERY geteventOk=" + result.isSuccess()
+                + " getevent=" + devices.size() + " sysfs=" + sysfs.size() + " candidates=" + combined.size());
+        return new ArrayList<>(combined.values());
+    }
+
+    static List<DeviceSpec> discoverSysfsWakeDevices(File root, int wordBits) {
+        List<DeviceSpec> out = new ArrayList<>();
+        File[] events = root.listFiles((dir, name) -> name.matches("event[0-9]+"));
+        if (events == null) return out;
+        for (File event : events) {
+            File device = new File(event, "device");
+            File capabilities = new File(device, "capabilities");
+            String key = readFirstLineQuietly(new File(capabilities, "key"));
+            String abs = readFirstLineQuietly(new File(capabilities, "abs"));
+            boolean touch = hasCapability(key, 0x14a, wordBits)
+                    || (hasCapability(abs, 0x35, wordBits) && hasCapability(abs, 0x36, wordBits));
+            boolean wake = hasCapability(key, 0x8f, wordBits);
+            boolean volume = hasCapability(key, 0x72, wordBits) || hasCapability(key, 0x73, wordBits);
+            maybeAddDevice(out, "/dev/input/" + event.getName(), readFirstLineQuietly(new File(device, "name")),
+                    "", "", touch, wake, volume, path -> probeSysfsDevice(path, root));
+        }
+        return out;
+    }
+
+    static boolean hasCapability(String mask, int code, int wordBits) {
+        if (mask == null || mask.trim().isEmpty() || code < 0 || (wordBits != 32 && wordBits != 64)) return false;
+        String[] words = mask.trim().split("\\s+");
+        int index = words.length - 1 - code / wordBits;
+        if (index < 0 || words[index].length() > wordBits / 4) return false;
+        try { return (Long.parseUnsignedLong(words[index], 16) & (1L << (code % wordBits))) != 0; }
+        catch (NumberFormatException invalid) { return false; }
     }
 
     static List<DeviceSpec> parseWakeDevicesFromDump(String dump) {

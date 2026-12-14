@@ -24,6 +24,41 @@ public class AppOrientationCompatHelperTest {
     }
 
     @Test
+    public void failedResetSurvivesShutdownAndIsRetriedOnNextStartup() throws Exception {
+        java.io.File dir = java.nio.file.Files.createTempDirectory("opal_compat_retry_").toFile();
+        java.io.File backup = new java.io.File(dir, "compat.conf");
+        try {
+            AppOrientationCompatHelper helper = new AppOrientationCompatHelper(argv ->
+                    !argv[2].contains("reset --no-kill"), backup);
+            assertTrue(helper.ensureApplied(36, "com.example.video"));
+            assertEquals(0, helper.reconcileActivePackages(36, java.util.Collections.emptySet()));
+            assertTrue(backup.isFile());
+            helper.resetAllApplied(36);
+            assertTrue(backup.isFile());
+            AppOrientationCompatHelper retryFailure = new AppOrientationCompatHelper(argv -> false, backup);
+            assertEquals(0, retryFailure.recoverFromPreviousCrashIfNeeded(36));
+            assertTrue(backup.isFile());
+            AppOrientationCompatHelper recovered = new AppOrientationCompatHelper(argv -> true, backup);
+            assertEquals(1, recovered.recoverFromPreviousCrashIfNeeded(36));
+            assertFalse(backup.exists());
+        } finally {
+            backup.delete();
+            dir.delete();
+        }
+    }
+
+    @Test
+    public void failedApplyIsNotReportedAsAlreadyApplied() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        AppOrientationCompatHelper helper = new AppOrientationCompatHelper(argv -> calls.incrementAndGet() > 1);
+        assertFalse(helper.ensureApplied(36, "com.example.video"));
+        assertTrue(helper.ensureApplied(36, "com.example.video"));
+        assertTrue(helper.ensureApplied(36, "com.example.video"));
+        assertEquals(2, calls.get());
+        assertTrue(AppOrientationCompatHelper.buildResetCommand(36, "com.example.video")[2].contains("exit \"$status\""));
+    }
+
+    @Test
     public void buildsExpectedChangeIdsForApi34AndApi36() {
         String[] cmd34 = AppOrientationCompatHelper.buildApplyCommand(34, "com.example.piliplus");
         assertEquals("sh", cmd34[0]);

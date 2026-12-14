@@ -190,6 +190,8 @@ fun OpalSpotlightOverlay(
     extraTopInsetDp: Float = 0f,
     onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
     autoShowKeyboard: Boolean = true,
+    searchState: androidx.compose.foundation.text.input.TextFieldState = rememberTextFieldState(),
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     val drag = LocalSpotlightDrag.current
     val dragAlpha by androidx.compose.animation.core.animateFloatAsState(if (drag?.item != null || drag?.settling == true) 0.12f else 1f, androidx.compose.animation.core.tween(160), label = "spotlightDragFade")
@@ -197,8 +199,6 @@ fun OpalSpotlightOverlay(
     val resolvedPlaceholder = placeholder.ifBlank { stringResource(R.string.spotlight_default_placeholder) }
     val hostView = LocalView.current
     val focusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
-    val searchState = rememberTextFieldState()
     val query = searchState.text.toString()
     var fieldFocused by remember { mutableStateOf(false) }
 
@@ -215,7 +215,14 @@ fun OpalSpotlightOverlay(
         delay(40L)
         runCatching { focusRequester.requestFocus() }
     }
-    LaunchedEffect(query) { controller.resetSelection() }
+    var previousQuery by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query != previousQuery) {
+            previousQuery = query
+            controller.resetSelection()
+            listState.scrollToItem(0)
+        }
+    }
 
     val trimmedQuery = query.trim()
     val showFusedAppGrid = appDrawerContent != null && trimmedQuery.isEmpty()

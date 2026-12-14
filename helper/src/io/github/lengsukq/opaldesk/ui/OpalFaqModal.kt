@@ -51,6 +51,7 @@ import java.util.Locale
 fun OpalFaqModal(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    initialCategory: OpalFaqCategory = OpalFaqCategory.ALL,
 ) {
     BoxWithConstraints(
         modifier = modifier
@@ -64,6 +65,7 @@ fun OpalFaqModal(
         OpalFaqWindow(
             maxHeight = modalMaxH,
             onDismiss = onDismiss,
+            initialCategory = initialCategory,
         )
     }
 }
@@ -76,6 +78,7 @@ fun OpalFaqWindow(
     maxHeight: Dp,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    initialCategory: OpalFaqCategory = OpalFaqCategory.ALL,
 ) {
     val shape = RoundedCornerShape(22.dp)
     Column(
@@ -145,6 +148,7 @@ fun OpalFaqWindow(
 
         Spacer(Modifier.height(10.dp))
         OpalFaqPanel(
+            initialCategory = initialCategory,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
@@ -159,14 +163,17 @@ fun OpalFaqWindow(
 @Composable
 fun OpalFaqPanel(
     modifier: Modifier = Modifier,
+    initialCategory: OpalFaqCategory = OpalFaqCategory.ALL,
 ) {
     val config = LocalConfiguration.current
     val activeLocale = remember(config) {
         config.locales.takeIf { !it.isEmpty }?.get(0) ?: Locale.getDefault()
     }
     var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(OpalFaqCategory.ALL) }
-    var expandedIds by remember { mutableStateOf(setOf(OpalFaqCatalog.ID_TOUCH_UNRESPONSIVE)) }
+    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var expandedIds by remember(initialCategory) { mutableStateOf(setOf(
+        if (initialCategory == OpalFaqCategory.DISPLAY_ACTIVATION) "shizuku_setup" else OpalFaqCatalog.ID_TOUCH_UNRESPONSIVE
+    )) }
 
     val allEntries = remember(activeLocale) { OpalFaqCatalog.entries(activeLocale) }
     val filteredEntries = remember(allEntries, selectedCategory, query) {
@@ -450,4 +457,7 @@ private fun faqCategoryAccent(category: OpalFaqCategory): Color = when (category
     OpalFaqCategory.TOUCH_INPUT -> OpalPalette.AccentAmber
     OpalFaqCategory.CAST_CONNECTION -> OpalPalette.AccentCyan
     OpalFaqCategory.DISPLAY_ACTIVATION -> OpalPalette.AccentEmerald
+    OpalFaqCategory.DESKTOP_WINDOWS -> OpalPalette.AccentBlue
+    OpalFaqCategory.INTERCONNECT -> OpalPalette.AccentCyan
+    OpalFaqCategory.PLUGINS_UPDATES -> OpalPalette.AccentEmerald
 }

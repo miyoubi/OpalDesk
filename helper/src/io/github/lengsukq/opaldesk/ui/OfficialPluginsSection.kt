@@ -2,6 +2,10 @@ package io.github.lengsukq.opaldesk.ui
 
 import io.github.lengsukq.opaldesk.settings.SettingId
 import android.view.Display
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.update.AppUpdateLogic.DownloadRoute
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,7 +52,10 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
     var state by remember { mutableStateOf(OfficialPluginState()) }
     val busy by OfficialPluginUpdateChecker.activeOperation.collectAsState()
     val projection by ProjectionConnectionService.status.collectAsState()
-    val releases by OfficialPluginUpdateChecker.releaseFlow.collectAsState()
+    val allReleases by OfficialPluginUpdateChecker.releaseFlow.collectAsState()
+    val routeIndex by AppPrefs.updateDownloadRouteFlow.collectAsState()
+    val route = DownloadRoute.fromIndex(routeIndex)
+    val releases = allReleases.filterValues { it.route == route }
     var operationJob by remember { mutableStateOf<Job?>(null) }
     var installing by remember { mutableStateOf(false) }
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
@@ -59,16 +66,16 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
     var confirmRemove by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var checkRequest by remember { mutableIntStateOf(0) }
-    LaunchedEffect(connected, state.supported, state.ipv6Supported, checkRequest) {
+    LaunchedEffect(connected, state.supported, state.ipv6Supported, checkRequest, route) {
         if (!connected || (!state.supported && !state.ipv6Supported)) return@LaunchedEffect
         var manual = checkRequest > 0
         while (true) {
             checking = true
             try {
-                plugins.filter { it.supported(state) }.forEach { OfficialPluginUpdateChecker.check(ctx, it.id, force = manual) }
+                plugins.filter { it.supported(state) }.forEach { OfficialPluginUpdateChecker.check(ctx, it.id, force = manual, route = route) }
             } finally { checking = false }
             manual = false
-            val failed = plugins.filter { it.supported(state) }.any { OfficialPluginUpdateChecker.releaseFlow.value[it.id]?.version == OfficialPluginVersion.UNKNOWN }
+            val failed = plugins.filter { it.supported(state) }.any { OfficialPluginUpdateChecker.releaseFlow.value[it.id]?.takeIf { release -> release.route == route }?.version == OfficialPluginVersion.UNKNOWN }
             kotlinx.coroutines.delay(if (failed) 60_000L else 6 * 60 * 60 * 1000L)
         }
     }
@@ -100,7 +107,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     if (remove) BridgeClient.uninstallOfficialPlugin(id)
                     else {
                         val file = if (localUri != null) OfficialPluginImport.copy(ctx, id, localUri)
-                            else OfficialPluginDownloads.download(ctx, id, requireNotNull(release?.channel)) { progress = it }
+                            else OfficialPluginDownloads.download(ctx, id, requireNotNull(release?.channel), requireNotNull(release).route) { progress = it }
                         try {
                             currentCoroutineContext().ensureActive()
                             installing = true
@@ -138,7 +145,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     if (isZh) "官方插件尚未发布" else "Official plugin has not been published"
                 } else if (localUri != null) {
                     if (isZh) "本地插件读取或验证失败，请选择对应的正式签名包" else "Local plugin invalid; choose a matching official signed package"
-                } else if (isZh) "下载失败，请检查网络" else "Download failed; check the network"
+                } else if (isZh) "下载失败，请检查网络或切换上方下载线路" else "Download failed; check your network or switch the download route above"
             } finally {
                 OfficialPluginUpdateChecker.endOperation()
                 progress = null
@@ -211,6 +218,34 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     onClick = { checkRequest++ },
                 )
             }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    OpalText(text = stringResource(R.string.update_route_title), fontSize = 12.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                    OpalText(text = if (isZh) route.detail else if (route == DownloadRoute.DIRECT) "GitHub" else route.proxyHost,
+                        fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                }
+                OpalSegmentedRow(
+                    options = listOf(stringResource(R.string.update_route_direct),
+                        stringResource(R.string.update_route_proxy1), stringResource(R.string.update_route_proxy2)),
+                    selectedIndex = route.index,
+                    disabledIndices = if (busy != null) setOf(0, 1, 2) else emptySet(),
+                    onSelect = { index ->
+                        if (busy == null && index != route.index) {
+                            AppPrefs.setUpdateDownloadRoute(ctx, index)
+                            message = ""
+                            checkRequest++
+                        }
+                    },
+                )
+                OpalText(text = if (isZh) "与应用更新共用线路，用于插件检查和下载。"
+                    else "Shared with app updates; used for plugin checks and downloads.",
+                    fontSize = 11.sp, color = OpalPalette.TextMuted)
+            }
         }
 
         if (!connected || !onPhone) {
@@ -238,6 +273,31 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
             }
         }
 
+        val vehicles = plugins.filter { it.key.connector != null && it.supported(state) && it.version(state) > 0 }
+        val canConnect = connected && onPhone && busy == null && !projection.active
+        val usbPrompt = if (connected && onPhone && vehicles.isNotEmpty()) {
+            VehicleUsbPrompt(vehicles.associate { it.key to it.version(state) }, canConnect, isZh) { id ->
+                val plugin = vehicles.first { it.key == id }
+                expanded = plugin.id
+                ProjectionConnectionService.start(ctx, id, plugin.version(state), true)
+            }
+        } else false
+        if (canConnect && expanded == null && !usbPrompt) {
+            NearbyVehicles(vehicles.map { it.key }.toSet(), isZh) { peer ->
+                val plugin = vehicles.first { it.key == peer.plugin }
+                expanded = plugin.id
+                ProjectionConnectionService.start(ctx, peer.plugin, plugin.version(state), false, peer.address)
+            }
+        }
+        val sessionPlugin = plugins.find { it.key == projection.id && (projection.active || it.id == expanded) }
+        if (connected && onPhone && sessionPlugin != null && sessionPlugin.version(state) > 0) {
+            MacGlassSectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OpalText(sessionPlugin.title(isZh))
+                    ProjectionPanel(sessionPlugin.key, sessionPlugin.version(state), isZh)
+                }
+            }
+        }
         plugins.forEach { plugin ->
             key(plugin.id) {
                 val inUse = projection.owns(plugin.key)
@@ -292,10 +352,21 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                 onClick = { importId = plugin.id; importLauncher.launch(arrayOf("*/*")) },
                             )
                         }
+                        if (plugin.id == "moonlight" && connected) {
+                            OpalText(text = if (isZh) {
+                                if (version > 0 || bundled) "请进入下方 Moonlight 设置并启用服务；普通无线投屏不提供 Moonlight 自动发现。"
+                                else "使用 Moonlight 前请先安装插件，再启用 Moonlight 服务。"
+                            } else {
+                                if (version > 0 || bundled) "Enable Moonlight below; regular Wi-Fi casting does not advertise Moonlight."
+                                else "Install the plugin before enabling the Moonlight service."
+                            }, fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+                        }
                         if (connected && (version > 0 || bundled)) {
                             OpalButton(
                                 label = if (expanded == plugin.id) {
                                     if (isZh) "收起配置" else "Hide settings"
+                                } else if (plugin.id == "moonlight") {
+                                    if (isZh) "Moonlight 设置" else "Moonlight settings"
                                 } else if (isZh) "插件设置" else "Plugin settings",
                                 compact = true,
                                 filled = false,
@@ -303,7 +374,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                 onClick = { expanded = if (expanded == plugin.id) null else plugin.id },
                             )
                             if (expanded == plugin.id) {
-                                if (plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
+                                if (plugin != sessionPlugin && plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
                                     ProjectionPanel(plugin.key, version, isZh)
                                 }
                                 RegisteredPluginSettings(plugin.id, version, bundled, connected, isZh)

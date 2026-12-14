@@ -40,7 +40,7 @@ object ShizukuBootstrap {
     data class ShellResult(val code: Int, val output: String)
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        OpalLogStore.i(TAG, "Shizuku binder received (uid=${getRemoteUid()}, granted=${isPermissionGranted()})")
+        OpalLogStore.i(TAG, "Shizuku binder received")
         val obs = stateObserver
         if (obs != null) mainHandler.post(obs)
     }
