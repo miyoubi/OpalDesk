@@ -205,7 +205,7 @@ fun ConsoleDisplaySettingsTab(
 
             Spacer(Modifier.height(12.dp))
             val zh = ctx.resources.configuration.locales[0].language == "zh"
-            OpalText(if (zh) "窗口内容 DPI 缩放" else "Window DPI scale", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+            OpalText(if (zh) "Window content DPI scaling" else "Window DPI scale", fontSize = 12.sp, color = OpalPalette.TextSecondary)
             OpalNumericControl(
                 value = currentDpi.toFloat(),
                 range = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT.toFloat()..
@@ -396,7 +396,7 @@ internal fun formatCompactResolutionBadge(width: Int, height: Int, hz: Int): Str
         (width == 1920 && height == 1080) || (width == 1080 && height == 1920) -> "1080p"
         (width == 1280 && height == 720) || (width == 720 && height == 1280) -> "720p"
         width > 0 && height > 0 -> "${width}×${height}"
-        else -> "自适应"
+        else -> "Adaptive"
     }
     return if (hz > 0) "$label · ${hz}Hz" else label
 }

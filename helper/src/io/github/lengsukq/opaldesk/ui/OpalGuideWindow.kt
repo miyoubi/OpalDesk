@@ -143,7 +143,7 @@ fun OpalGuideDesktopIconTile(
 }
 
 /**
- * Anchored right-click / long-press menu for the built-in desktop "使用指南" icon.
+ * Anchored right-click / long-press menu for the built-in desktop "User Guide" icon.
  */
 @Composable
 fun GuideIconContextMenu(

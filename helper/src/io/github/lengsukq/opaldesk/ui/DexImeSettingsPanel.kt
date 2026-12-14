@@ -169,7 +169,7 @@ fun DexImeSettingsPopover(
 }
 
 /**
- * Flat inner content for [OpalCollapsibleSectionCard] in Tab 1 ("显示与外设") so the IME card
+ * Flat inner content for [OpalCollapsibleSectionCard] in Tab 1 ("Display and peripherals") so the IME card
  * opens directly with built-in cast text pipe status, hardware keyboard policy, and locked keyboard list.
  */
 @Composable

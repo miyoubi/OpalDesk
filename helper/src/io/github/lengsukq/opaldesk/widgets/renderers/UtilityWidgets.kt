@@ -109,7 +109,7 @@ fun SystemMonitorWidgetContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 WidgetGlassBadge(
-                    text = if (isZh) "性能仪表" else "System",
+                    text = if (isZh) "performance instrumentation" else "System",
                     accent = ramColor,
                     dotColor = colors.accentEmerald,
                 )
@@ -145,7 +145,7 @@ fun SystemMonitorWidgetContent(
                 LiquidArcGauge(
                     progress = stats.memory.fraction,
                     valueText = if (stats.memory.known) "${(stats.memory.fraction * 100f).roundToInt()}%" else "—",
-                    label = if (isZh) "内存" else "RAM",
+                    label = if (isZh) "Memory" else "RAM",
                     sublabel = if (!isCompact && stats.memory.known) {
                         String.format(Locale.US, "%.1f/%.0fG", stats.memory.used / gib, stats.memory.total / gib)
                     } else {
@@ -157,7 +157,7 @@ fun SystemMonitorWidgetContent(
                 LiquidArcGauge(
                     progress = stats.storage.fraction,
                     valueText = if (stats.storage.known) "${(stats.storage.fraction * 100f).roundToInt()}%" else "—",
-                    label = if (isZh) "存储" else "Disk",
+                    label = if (isZh) "storage" else "Disk",
                     sublabel = if (!isCompact && stats.storage.known) {
                         String.format(Locale.US, "%.0f/%.0fG", stats.storage.used / gib, stats.storage.total / gib)
                     } else {
@@ -171,7 +171,7 @@ fun SystemMonitorWidgetContent(
                     LiquidArcGauge(
                         progress = tempNorm,
                         valueText = if (sample.tempCelsius.isFinite()) String.format(Locale.US, "%.0f°", sample.tempCelsius) else "—",
-                        label = if (isZh) "电池温度" else "Temp",
+                        label = if (isZh) "battery temperature" else "Temp",
                         sublabel = sample.batteryText,
                         accent = tempColor,
                         gaugeSize = gaugeSize,
@@ -408,12 +408,12 @@ fun CalendarWidgetContent(
         )
     }
     val weekHeaders = remember(isZh, mondayFirst) {
-        val headers = if (isZh) listOf("一","二","三","四","五","六","日") else listOf("M","T","W","T","F","S","S")
+        val headers = if (isZh) listOf("one","two","three","Four","five","six","day") else listOf("M","T","W","T","F","S","S")
         if (mondayFirst) headers else listOf(headers.last()) + headers.dropLast(1)
     }
     val monthTitle = remember(displayYear, displayMonth, isZh) {
         if (isZh) {
-            "${displayYear}年 ${displayMonth + 1}月"
+            "${displayYear} year ${displayMonth + 1} month"
         } else {
             val names = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
             "${names[displayMonth.coerceIn(0, 11)]} $displayYear"
@@ -468,7 +468,7 @@ fun CalendarWidgetContent(
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         OpalText(
-                            text = if (isZh) "今天" else "Today",
+                            text = if (isZh) "today" else "Today",
                             color = if (!isCurrentMonth) accent else colors.textSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,

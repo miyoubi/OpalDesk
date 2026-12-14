@@ -125,27 +125,27 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     }
                 }
                 message = when (result) {
-                    "" -> if (isZh) "操作完成" else "Completed"
-                    "restart_required" -> if (isZh) "请先重启引擎" else "Restart the engine first"
-                    "disable_required" -> if (isZh) "请先关闭公网远程控制" else "Disable public remote access first"
-                    "release_changed" -> if (isZh) "发布版本已变化，请重新检查更新" else "Release changed; check for updates again"
-                    "downgrade" -> if (isZh) "不允许安装低于当前版本的插件" else "Plugin downgrade is not allowed"
-                    else -> if (isZh) "插件验证或安装失败" else "Plugin verification or installation failed"
+                    "" -> if (isZh) "Operation completed" else "Completed"
+                    "restart_required" -> if (isZh) "Please restart the engine first" else "Restart the engine first"
+                    "disable_required" -> if (isZh) "Please turn off public network remote control first" else "Disable public remote access first"
+                    "release_changed" -> if (isZh) "Release version has changed, please check again for updates" else "Release changed; check for updates again"
+                    "downgrade" -> if (isZh) "Installation of plugins older than the current version is not allowed" else "Plugin downgrade is not allowed"
+                    else -> if (isZh) "Plugin verification or installation failed" else "Plugin verification or installation failed"
                 }
                 if (result == "release_changed") checkRequest++
             } catch (e: CancellationException) {
-                message = if (isZh) "下载已取消" else "Download cancelled"
+                message = if (isZh) "Download canceled" else "Download cancelled"
                 throw e
             }
             catch (e: Exception) {
                 message = if (e.message == "release_changed") {
                     checkRequest++
-                    if (isZh) "发布版本已变化，请重新检查更新" else "Release changed; check for updates again"
+                    if (isZh) "Release version has changed, please check again for updates" else "Release changed; check for updates again"
                 } else if (e.message == "not_published") {
-                    if (isZh) "官方插件尚未发布" else "Official plugin has not been published"
+                    if (isZh) "The official plugin has not been released yet" else "Official plugin has not been published"
                 } else if (localUri != null) {
-                    if (isZh) "本地插件读取或验证失败，请选择对应的正式签名包" else "Local plugin invalid; choose a matching official signed package"
-                } else if (isZh) "下载失败，请检查网络或切换上方下载线路" else "Download failed; check your network or switch the download route above"
+                    if (isZh) "The local plug-in failed to read or verify. Please select the corresponding official signature package." else "Local plugin invalid; choose a matching official signed package"
+                } else if (isZh) "Download failed, please check the network or switch to the download line above" else "Download failed; check your network or switch the download route above"
             } finally {
                 OfficialPluginUpdateChecker.endOperation()
                 progress = null
@@ -191,27 +191,27 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         OpalText(
-                            text = if (isZh) "官方插件中心" else "Official plugins",
+                            text = if (isZh) "Official plug-in center" else "Official plugins",
                             modifier = Modifier.settingSearchHighlight(SettingId.PLUGIN_CENTER),
                             fontSize = 16.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                         )
                         if (updateCount > 0) {
                             PluginStatusPill(
-                                text = if (isZh) "$updateCount 项可更新" else "$updateCount updates",
+                                text = if (isZh) "$updateCount items can be updated" else "$updateCount updates",
                                 tone = OpalPalette.AccentBlue,
                             )
                         }
                     }
                     OpalText(
-                        text = if (isZh) "按需扩展公网穿透、串流增强与诊断能力" else "Extend streaming, public access & diagnostics on demand",
+                        text = if (isZh) "Expand public network penetration, streaming enhancement and diagnostic capabilities on demand" else "Extend streaming, public access & diagnostics on demand",
                         fontSize = 12.sp,
                         color = OpalPalette.TextSecondary,
                     )
                 }
                 OpalButton(
-                    label = if (checking) { if (isZh) "检查中…" else "Checking…" }
-                    else if (isZh) "检查更新" else "Check updates",
+                    label = if (checking) { if (isZh) "Checking…" else "Checking…" }
+                    else if (isZh) "Check for updates" else "Check updates",
                     compact = true,
                     filled = updateCount > 0,
                     enabled = connected && plugins.any { it.supported(state) } && !checking && busy == null,
@@ -242,7 +242,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         }
                     },
                 )
-                OpalText(text = if (isZh) "与应用更新共用线路，用于插件检查和下载。"
+                OpalText(text = if (isZh) "Shares line with app updates for plugin checking and downloading."
                     else "Shared with app updates; used for plugin checks and downloads.",
                     fontSize = 11.sp, color = OpalPalette.TextMuted)
             }
@@ -257,14 +257,14 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (!connected) {
                         OpalText(
-                            text = if (isZh) "连接主机引擎后即可管理插件。" else "Connect the host engine to manage plugins.",
+                            text = if (isZh) "Plugins can be managed once connected to the host engine." else "Connect the host engine to manage plugins.",
                             fontSize = 12.5.sp,
                             color = OpalPalette.TextPrimary,
                         )
                     }
                     if (!onPhone) {
                         OpalText(
-                            text = if (isZh) "请在手机主屏安装、更新或卸载插件。" else "Install, update or uninstall plugins on the phone.",
+                            text = if (isZh) "Please install, update or uninstall plug-ins from the home screen of your phone." else "Install, update or uninstall plugins on the phone.",
                             fontSize = 12.5.sp,
                             color = OpalPalette.TextSecondary,
                         )
@@ -307,18 +307,18 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                 val latest = releases[plugin.id]?.version ?: OfficialPluginVersion.UNKNOWN
                 val hasUpdate = OfficialPluginVersion.hasUpdate(version, latest)
                 val note = when {
-                    plugin.key.connector != null -> if (isZh) "实验插件，尚未完成原厂车机兼容性验证，请在驻车时配对和操作。" else "Experimental plugin; OEM head unit compatibility is unverified. Pair and interact only while parked."
-                    plugin.localOnly -> if(isZh) "实验包仅供安装验证，暂不支持连接原厂车机。" else "Lab package for installation verification; vehicle connection is not available."
+                    plugin.key.connector != null -> if (isZh) "This is an experimental plug-in and has not yet been verified for compatibility with the original vehicle. Please pair and operate it while parking." else "Experimental plugin; OEM head unit compatibility is unverified. Pair and interact only while parked."
+                    plugin.localOnly -> if(isZh) "The experimental package is only for installation verification and does not support connection to the original vehicle machine." else "Lab package for installation verification; vehicle connection is not available."
                     plugin.id == "moonlight" && state.restartRequired ->
-                        if (isZh) "原生库已加载，更新或卸载前请重启引擎。" else "Restart the engine before updating or removing the loaded library."
+                        if (isZh) "The native library has been loaded. Please restart the engine before updating or uninstalling." else "Restart the engine before updating or removing the loaded library."
                     plugin.id == "ipv6" && remote.isPublicIpv6Enabled ->
-                        if (isZh) "更新前请关闭公网访问；卸载只断开公网连接。" else "Disable public access before updating; uninstall disconnects public peers only."
+                        if (isZh) "Please turn off public network access before updating; uninstalling only disconnects the public network connection." else "Disable public access before updating; uninstall disconnects public peers only."
                     !supported && !bundled && connected && state.ipv6Bundled ->
-                        if (isZh) "当前为预览构建，未配置官方插件通道。请安装正式构建。" else "Preview build without the official plugin channel. Install an official build."
+                        if (isZh) "Currently a preview build, no official plugin channel is configured. Please install the official build." else "Preview build without the official plugin channel. Install an official build."
                     !supported && !bundled && connected && plugin.id == "moonlight" && state.ipv6Supported ->
-                        if (isZh) "Moonlight 插件仅支持 arm64-v8a 设备。" else "Moonlight requires an arm64-v8a device."
+                        if (isZh) "The Moonlight plugin only supports arm64-v8a devices." else "Moonlight requires an arm64-v8a device."
                     !supported && !bundled && connected ->
-                        if (isZh) "当前构建或设备暂不支持此插件。" else "This build or device does not support this plugin."
+                        if (isZh) "This plugin is not currently supported on the current build or device." else "This build or device does not support this plugin."
                     else -> ""
                 }
                 MacGlassSectionCard(
@@ -346,7 +346,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         )
                         if (connected && onPhone && supported && !bundled) {
                             OpalButton(
-                                label = if (isZh) "导入本地插件包" else "Import local plugin",
+                                label = if (isZh) "Import local plug-in package" else "Import local plugin",
                                 compact = true, filled = false,
                                 enabled = busy == null && importId == null && !inUse && !plugin.updateBlocked(state, remote),
                                 onClick = { importId = plugin.id; importLauncher.launch(arrayOf("*/*")) },
@@ -354,8 +354,8 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         }
                         if (plugin.id == "moonlight" && connected) {
                             OpalText(text = if (isZh) {
-                                if (version > 0 || bundled) "请进入下方 Moonlight 设置并启用服务；普通无线投屏不提供 Moonlight 自动发现。"
-                                else "使用 Moonlight 前请先安装插件，再启用 Moonlight 服务。"
+                                if (version > 0 || bundled) "Please enter the Moonlight settings below and enable the service; ordinary wireless screencasting does not provide Moonlight automatic discovery."
+                                else "Before using Moonlight, please install the plug-in and then enable the Moonlight service."
                             } else {
                                 if (version > 0 || bundled) "Enable Moonlight below; regular Wi-Fi casting does not advertise Moonlight."
                                 else "Install the plugin before enabling the Moonlight service."
@@ -364,10 +364,10 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         if (connected && (version > 0 || bundled)) {
                             OpalButton(
                                 label = if (expanded == plugin.id) {
-                                    if (isZh) "收起配置" else "Hide settings"
+                                    if (isZh) "Collapse configuration" else "Hide settings"
                                 } else if (plugin.id == "moonlight") {
-                                    if (isZh) "Moonlight 设置" else "Moonlight settings"
-                                } else if (isZh) "插件设置" else "Plugin settings",
+                                    if (isZh) "Moonlight settings" else "Moonlight settings"
+                                } else if (isZh) "Plugin settings" else "Plugin settings",
                                 compact = true,
                                 filled = false,
                                 modifier = Modifier.fillMaxWidth(),
@@ -391,20 +391,20 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                             ) {
                                 OpalText(
                                     text = if (plugin.id == "ipv6" && remote.isPublicIpv6Enabled) {
-                                        if (isZh) "卸载将断开公网连接，局域网投屏不受影响。" else "Uninstall disconnects public peers; LAN sharing stays available."
-                                    } else if (isZh) "确定卸载此插件？" else "Uninstall this plugin?",
+                                        if (isZh) "Uninstalling will disconnect the public network connection, and LAN screencasting will not be affected." else "Uninstall disconnects public peers; LAN sharing stays available."
+                                    } else if (isZh) "Are you sure you want to uninstall this plugin?" else "Uninstall this plugin?",
                                     fontSize = 12.5.sp,
                                     color = OpalPalette.TextPrimary,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OpalButton(
-                                        label = if (isZh) "取消" else "Cancel",
+                                        label = if (isZh) "Cancel" else "Cancel",
                                         compact = true,
                                         filled = false,
                                         onClick = { confirmRemove = null },
                                     )
                                     OpalButton(
-                                        label = if (isZh) "确认卸载" else "Confirm uninstall",
+                                        label = if (isZh) "Confirm uninstall" else "Confirm uninstall",
                                         compact = true,
                                         enabled = busy == null && onPhone && !inUse && !plugin.removalBlocked(state),
                                         onClick = { confirmRemove = null; expanded = null; operation(plugin.id, true) },
@@ -428,14 +428,14 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     OpalText(
-                        text = progress?.let { if (isZh) "正在下载… $it%" else "Downloading… $it%" }
-                            ?: if (isZh) "正在处理…" else "Working…",
+                        text = progress?.let { if (isZh) "Downloading... $it%" else "Downloading… $it%" }
+                            ?: if (isZh) "Processing…" else "Working…",
                         fontSize = 12.5.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                     )
                     if (!installing && operationJob?.isActive == true) {
                         OpalButton(
-                            label = if (isZh) "取消下载" else "Cancel download",
+                            label = if (isZh) "Cancel download" else "Cancel download",
                             compact = true,
                             filled = false,
                             onClick = { operationJob?.cancel() },
@@ -480,11 +480,11 @@ private fun OfficialPluginRow(title: String, version: Long, latest: Long, descri
     bundled: Boolean, supported: Boolean) {
     val update = OfficialPluginVersion.hasUpdate(version, latest)
     val statusBadge: Pair<String, androidx.compose.ui.graphics.Color> = when {
-        bundled -> (if (isZh) "内置预览" else "Bundled") to OpalPalette.AccentCyan
-        version == -2L -> (if (isZh) "需修复" else "Repair") to OpalPalette.AccentDanger
-        version == -3L -> (if (isZh) "存储不可用" else "Unavailable") to OpalPalette.AccentAmber
-        version > 0 -> (if (isZh) "已安装 ${OfficialPluginVersion.name(version)}" else "v${OfficialPluginVersion.name(version)}") to OpalPalette.AccentEmerald
-        else -> (if (isZh) "未安装" else "Not installed") to OpalPalette.TextMuted
+        bundled -> (if (isZh) "Built-in preview" else "Bundled") to OpalPalette.AccentCyan
+        version == -2L -> (if (isZh) "Needs repair" else "Repair") to OpalPalette.AccentDanger
+        version == -3L -> (if (isZh) "Storage is not available" else "Unavailable") to OpalPalette.AccentAmber
+        version > 0 -> (if (isZh) "${OfficialPluginVersion.name(version)} installed" else "v${OfficialPluginVersion.name(version)}") to OpalPalette.AccentEmerald
+        else -> (if (isZh) "Not installed" else "Not installed") to OpalPalette.TextMuted
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -502,7 +502,7 @@ private fun OfficialPluginRow(title: String, version: Long, latest: Long, descri
                 PluginStatusPill(text = statusBadge.first, tone = statusBadge.second)
                 if (update && supported && !bundled) {
                     PluginStatusPill(
-                        text = if (isZh) "有新版" else "Update",
+                        text = if (isZh) "There is a new version" else "Update",
                         tone = OpalPalette.AccentBlue,
                     )
                 }
@@ -510,23 +510,23 @@ private fun OfficialPluginRow(title: String, version: Long, latest: Long, descri
         }
         OpalText(text = description, fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val latestLabel = when {
-            update -> if (isZh) "可更新至 ${OfficialPluginVersion.name(latest)}" else "Update available · ${OfficialPluginVersion.name(latest)}"
-            latest > 0 && version == latest -> if (isZh) "已是最新版本" else "Up to date"
-            latest > 0 && latest < version -> if (isZh) "当前版本高于发布版本" else "Installed version is newer"
-            latest > 0 -> if (isZh) "最新版本 · ${OfficialPluginVersion.name(latest)}" else "Latest · ${OfficialPluginVersion.name(latest)}"
-            latest == OfficialPluginVersion.NOT_PUBLISHED -> if (isZh) "尚未发布" else "Not published"
-            else -> if (isZh) "暂未确认最新版本" else "Latest version not verified"
+            update -> if (isZh) "Can be updated to ${OfficialPluginVersion.name(latest)}" else "Update available · ${OfficialPluginVersion.name(latest)}"
+            latest > 0 && version == latest -> if (isZh) "Already the latest version" else "Up to date"
+            latest > 0 && latest < version -> if (isZh) "The current version is higher than the released version" else "Installed version is newer"
+            latest > 0 -> if (isZh) "Latest version · ${OfficialPluginVersion.name(latest)}" else "Latest · ${OfficialPluginVersion.name(latest)}"
+            latest == OfficialPluginVersion.NOT_PUBLISHED -> if (isZh) "Not yet published" else "Not published"
+            else -> if (isZh) "The latest version has not been confirmed yet" else "Latest version not verified"
         }
         if (supported && !bundled) OpalText(text = latestLabel, fontSize = 11.5.sp, color = OpalPalette.TextMuted)
         if (note.isNotEmpty()) OpalText(text = note, fontSize = 11.5.sp, color = OpalPalette.AccentAmber)
         if (supported && !bundled) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OpalButton(label = if (version > 0) {
-                if (update) { if (isZh) "更新至 ${OfficialPluginVersion.name(latest)}" else "Update to ${OfficialPluginVersion.name(latest)}" }
-                else if (isZh) "已安装" else "Installed"
-            } else if (version == -2L) { if (isZh) "修复插件" else "Repair" }
-            else if (isZh) "下载并安装" else "Download & install",
+                if (update) { if (isZh) "Updated to ${OfficialPluginVersion.name(latest)}" else "Update to ${OfficialPluginVersion.name(latest)}" }
+                else if (isZh) "Installed" else "Installed"
+            } else if (version == -2L) { if (isZh) "fix plugin" else "Repair" }
+            else if (isZh) "Download and install" else "Download & install",
                 compact = true, enabled = canInstall && latest > 0 && (version == 0L || version == -2L || update), onClick = install)
-            if (version > 0 || version == -2L) OpalButton(label = if (isZh) "卸载" else "Uninstall",
+            if (version > 0 || version == -2L) OpalButton(label = if (isZh) "uninstall" else "Uninstall",
                 compact = true, filled = false, enabled = canRemove, onClick = remove)
         }
     }

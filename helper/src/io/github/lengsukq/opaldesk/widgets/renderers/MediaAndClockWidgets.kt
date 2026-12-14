@@ -83,20 +83,20 @@ fun MediaPlayerWidgetContent(
     }
     val trackTitle = media.title.ifBlank {
         when {
-            needsAccess -> if (isZh) "需要通知使用权" else "Notification Access Needed"
-            else -> if (isZh) "暂无媒体播放" else "Nothing Playing"
+            needsAccess -> if (isZh) "Notification of use rights required" else "Notification Access Needed"
+            else -> if (isZh) "No media playback yet" else "Nothing Playing"
         }
     }
     val trackArtist = when {
         media.artist.isNotBlank() -> media.artist
-        media.hasSession -> if (isZh) "未知艺术家" else "Unknown Artist"
-        needsAccess -> if (isZh) "授权后即可同步播放状态与封面" else "Grant access to sync tracks & artwork"
-        else -> if (isZh) "打开音乐应用即可同步控制" else "Play audio on phone to control"
+        media.hasSession -> if (isZh) "unknown artist" else "Unknown Artist"
+        needsAccess -> if (isZh) "After authorization, you can synchronize the playback status and cover" else "Grant access to sync tracks & artwork"
+        else -> if (isZh) "Open the music app to synchronize control" else "Play audio on phone to control"
     }
     val appLabel = media.appName.ifBlank {
         when {
-            needsAccess -> if (isZh) "未授权" else "Permission"
-            else -> if (isZh) "媒体中心" else "Now Playing"
+            needsAccess -> if (isZh) "Unauthorized" else "Permission"
+            else -> if (isZh) "media center" else "Now Playing"
         }
     }
 
@@ -142,7 +142,7 @@ fun MediaPlayerWidgetContent(
                     if (needsAccess) {
                         WidgetGlassActionButton(
                             onClick = callbacks.onOpenNotificationAccess,
-                            label = if (isZh) "去授权" else "Grant",
+                            label = if (isZh) "to authorize" else "Grant",
                             accent = accent,
                             filled = true,
                             circular = false,
@@ -219,7 +219,7 @@ fun MediaPlayerWidgetContent(
                         if (needsAccess) {
                             WidgetGlassActionButton(
                                 onClick = callbacks.onOpenNotificationAccess,
-                                label = if (isZh) "开启通知使用权" else "Grant Access",
+                                label = if (isZh) "Enable notification access" else "Grant Access",
                                 accent = accent,
                                 filled = true,
                                 circular = false,
@@ -295,7 +295,7 @@ fun MediaPlayerWidgetContent(
                     ) {
                         WidgetGlassActionButton(
                             onClick = callbacks.onToggleMute,
-                            label = if (isZh) "静音" else "Mute",
+                            label = if (isZh) "mute" else "Mute",
                             circular = false,
                             size = 34.dp,
                             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.VOLUME_MUTE, tint, 14.dp) },
@@ -303,7 +303,7 @@ fun MediaPlayerWidgetContent(
                         if (needsAccess) {
                             WidgetGlassActionButton(
                                 onClick = callbacks.onOpenNotificationAccess,
-                                label = if (isZh) "开启通知使用权" else "Grant Access",
+                                label = if (isZh) "Enable notification access" else "Grant Access",
                                 accent = accent,
                                 filled = true,
                                 circular = false,
@@ -425,7 +425,7 @@ private fun MediaTransportRow(
             onClick = callbacks.onMediaPrev,
             circular = true,
             size = buttonSize,
-            contentDescription = if (isZh) "上一首" else "Previous",
+            contentDescription = if (isZh) "Previous song" else "Previous",
             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.PREV, tint, buttonSize * 0.44f) },
         )
         WidgetGlassActionButton(
@@ -435,9 +435,9 @@ private fun MediaTransportRow(
             circular = true,
             size = primarySize,
             contentDescription = if (isPlaying) {
-                if (isZh) "暂停" else "Pause"
+                if (isZh) "pause" else "Pause"
             } else {
-                if (isZh) "播放" else "Play"
+                if (isZh) "play" else "Play"
             },
             icon = { tint ->
                 WidgetGlyphIcon(
@@ -451,7 +451,7 @@ private fun MediaTransportRow(
             onClick = callbacks.onMediaNext,
             circular = true,
             size = buttonSize,
-            contentDescription = if (isZh) "下一首" else "Next",
+            contentDescription = if (isZh) "Next song" else "Next",
             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.NEXT, tint, buttonSize * 0.44f) },
         )
     }
@@ -593,7 +593,7 @@ fun ClockTimerWidgetContent(
         SimpleDateFormat("a", Locale.US).format(Date(nowMs))
     }
     val dateText = remember(nowMs, isZh) {
-        val pattern = if (isZh) "M月d日 · EEEE" else "EEE, MMM d"
+        val pattern = if (isZh) "M d day · EEEE" else "EEE, MMM d"
         SimpleDateFormat(pattern, locale).format(Date(nowMs))
     }
     val timerTotal = if (isBreakPhase) breakSeconds else focusSeconds
@@ -645,10 +645,10 @@ fun ClockTimerWidgetContent(
             ) {
                 WidgetGlassBadge(
                     text = when {
-                        !isTimerMode && isAnalogDial -> if (isZh) "模拟表盘" else "Analog"
-                        !isTimerMode -> if (isZh) "时钟 · 一言" else "Clock"
-                        isBreakPhase -> if (isZh) "休息 ${breakSeconds / 60}m" else "Break ${breakSeconds / 60}m"
-                        else -> if (isZh) "专注 ${focusSeconds / 60}m" else "Focus ${focusSeconds / 60}m"
+                        !isTimerMode && isAnalogDial -> if (isZh) "Analog dial" else "Analog"
+                        !isTimerMode -> if (isZh) "clock · a word" else "Clock"
+                        isBreakPhase -> if (isZh) "Rest ${breakSeconds / 60}m" else "Break ${breakSeconds / 60}m"
+                        else -> if (isZh) "Focus on ${focusSeconds / 60}m" else "Focus ${focusSeconds / 60}m"
                     },
                     accent = accent,
                     leadingIcon = { tint ->
@@ -664,9 +664,9 @@ fun ClockTimerWidgetContent(
                         WidgetGlassActionButton(
                             onClick = { isAnalogDial = !isAnalogDial },
                             label = if (isAnalogDial) {
-                                if (isZh) "数字" else "Digital"
+                                if (isZh) "number" else "Digital"
                             } else {
-                                if (isZh) "模拟" else "Analog"
+                                if (isZh) "simulation" else "Analog"
                             },
                             accent = accent,
                             circular = false,
@@ -676,9 +676,9 @@ fun ClockTimerWidgetContent(
                     WidgetGlassActionButton(
                         onClick = { isTimerMode = !isTimerMode },
                         label = if (isTimerMode) {
-                            if (isZh) "时钟" else "Clock"
+                            if (isZh) "clock" else "Clock"
                         } else {
-                            if (isZh) "番茄钟" else "Focus"
+                            if (isZh) "Pomodoro" else "Focus"
                         },
                         accent = accent,
                         active = isTimerMode,
@@ -716,9 +716,9 @@ fun ClockTimerWidgetContent(
                         dateText = dateText,
                         quote = quote,
                         pomodoroSummary = if (isTimerRunning) {
-                            if (isZh) "专注中 $timerText" else "Focus $timerText"
+                            if (isZh) "Focusing on $timerText" else "Focus $timerText"
                         } else {
-                            if (isZh) "番茄专注 $timerText" else "Focus $timerText"
+                            if (isZh) "Tomato Focus $timerText" else "Focus $timerText"
                         },
                         accent = accent,
                         sizeClass = sizeClass,

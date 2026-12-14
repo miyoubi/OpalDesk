@@ -446,7 +446,7 @@ private fun CastBitrateSelectorRow() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OpalText(text = "视频码率", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(text = "Video bitrate", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             OpalText(
                 text = AppPrefs.formatCastBitrateLabel(selectedKbps),
                 fontSize = 11.sp,
@@ -462,7 +462,7 @@ private fun CastBitrateSelectorRow() {
         ) {
             AppPrefs.CAST_BITRATE_PRESETS_KBPS.forEach { kbps ->
                 val active = selectedKbps == kbps
-                val label = if (kbps == 0) "自动" else "${kbps / 1000}M"
+                val label = if (kbps == 0) "automatic" else "${kbps / 1000}M"
                 OpalButton(
                     label = label,
                     accent = OpalPalette.AccentBlue,

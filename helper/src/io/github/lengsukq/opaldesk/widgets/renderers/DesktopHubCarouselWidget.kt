@@ -104,7 +104,7 @@ fun DesktopHubCarouselWidgetContent(
 
     val pageNames = remember(isZh) {
         if (isZh) {
-            listOf("状态总览", "快捷控制", "正在播放", "通知速览")
+            listOf("Status overview", "Quick control", "Now playing", "Notifications at a glance")
         } else {
             listOf("Overview", "Controls", "Now Playing", "Alerts & OTP")
         }
@@ -240,15 +240,15 @@ private fun HubOverviewPage(
         SimpleDateFormat("a", Locale.US).format(Date(nowMs))
     }
     val dateText = remember(nowMs / 60_000L, isZh) {
-        SimpleDateFormat(if (isZh) "M月d日 · EEEE" else "EEE, MMM d", locale).format(Date(nowMs))
+        SimpleDateFormat(if (isZh) "M d day · EEEE" else "EEE, MMM d", locale).format(Date(nowMs))
     }
     val pulse = if (status.isConnected) 0.96f else 0.68f
     val connAccent = if (status.isConnected) colors.accentEmerald else colors.accentAmber
     val connLabel = status.connectionLabel.ifBlank {
         if (status.isConnected) {
-            if (isZh) "已连接" else "Connected"
+            if (isZh) "Connected" else "Connected"
         } else {
-            if (isZh) "离线" else "Offline"
+            if (isZh) "Offline" else "Offline"
         }
     }
     val batteryColor = when {
@@ -313,7 +313,7 @@ private fun HubOverviewPage(
                         },
                     )
                     WidgetGlassBadge(
-                        text = if (isZh) "${status.activeWindowCount} 窗口" else "${status.activeWindowCount} Win",
+                        text = if (isZh) "${status.activeWindowCount} window" else "${status.activeWindowCount} Win",
                     )
                 }
             }
@@ -366,7 +366,7 @@ private fun HubOverviewPage(
             ) {
                 WidgetGlassActionButton(
                     onClick = callbacks.onOpenSpotlight,
-                    label = if (isZh) (if (tightWidth) "搜索" else "Spotlight 搜索") else "Spotlight",
+                    label = if (isZh) (if (tightWidth) "search" else "Spotlight search") else "Spotlight",
                     accent = colors.accentBlue,
                     active = true,
                     circular = false,
@@ -376,7 +376,7 @@ private fun HubOverviewPage(
                 )
                 WidgetGlassActionButton(
                     onClick = callbacks.onOpenWidgetStore,
-                    label = if (isZh) (if (tightWidth) "商店" else "组件商店") else "Store",
+                    label = if (isZh) (if (tightWidth) "shop" else "component store") else "Store",
                     accent = colors.accentCyan,
                     circular = false,
                     size = if (tightHeight) 28.dp else 32.dp,
@@ -385,7 +385,7 @@ private fun HubOverviewPage(
                 )
                 WidgetGlassActionButton(
                     onClick = callbacks.onToggleWidgetEditMode,
-                    label = if (isZh) (if (tightWidth) "编辑" else "编辑组件") else "Edit",
+                    label = if (isZh) (if (tightWidth) "edit" else "Edit component") else "Edit",
                     accent = colors.accentEmerald,
                     circular = false,
                     size = if (tightHeight) 28.dp else 32.dp,
@@ -417,11 +417,11 @@ private fun HubQuickControlsPage(
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
             HubControlTile(
-                label = if (isZh) "手机息屏" else "Screen Off",
+                label = if (isZh) "Mobile phone screen" else "Screen Off",
                 sublabel = if (status.isPhoneScreenOff) {
-                    if (isZh) "已息屏" else "Off"
+                    if (isZh) "Screen has expired" else "Off"
                 } else {
-                    if (isZh) "省电开关" else "Display"
+                    if (isZh) "Power saving switch" else "Display"
                 },
                 active = status.isPhoneScreenOff,
                 accent = colors.accentCyan,
@@ -431,8 +431,8 @@ private fun HubQuickControlsPage(
                 icon = { tint -> OpalGlyphIcon(ChromeGlyph.SCREEN_OFF, tint = tint, size = 17.dp) },
             )
             HubControlTile(
-                label = if (isZh) "虚拟触控板" else "Trackpad",
-                sublabel = if (isZh) "手势光标" else "Touch",
+                label = if (isZh) "virtual trackpad" else "Trackpad",
+                sublabel = if (isZh) "gesture cursor" else "Touch",
                 active = false,
                 accent = colors.accentBlue,
                 compact = isCompact,
@@ -441,11 +441,11 @@ private fun HubQuickControlsPage(
                 icon = { tint -> WidgetGlyphIcon(WidgetGlyph.TRACKPAD, tint = tint, size = 17.dp) },
             )
             HubControlTile(
-                label = if (isZh) "静音" else "Mute",
+                label = if (isZh) "mute" else "Mute",
                 sublabel = if (status.isMuted) {
-                    if (isZh) "已静音" else "Muted"
+                    if (isZh) "muted" else "Muted"
                 } else {
-                    if (isZh) "媒体音量" else "Audio"
+                    if (isZh) "media volume" else "Audio"
                 },
                 active = status.isMuted,
                 accent = colors.accentAmber,
@@ -468,8 +468,8 @@ private fun HubQuickControlsPage(
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
             HubControlTile(
-                label = if (isZh) "控制中心" else "Control",
-                sublabel = if (isZh) "显示与平铺" else "System",
+                label = if (isZh) "control center" else "Control",
+                sublabel = if (isZh) "Display and tiling" else "System",
                 active = false,
                 accent = colors.accentBlue,
                 compact = isCompact,
@@ -478,8 +478,8 @@ private fun HubQuickControlsPage(
                 icon = { tint -> OpalGlyphIcon(ChromeGlyph.CONTROL_CENTER, tint = tint, size = 17.dp) },
             )
             HubControlTile(
-                label = if (isZh) "组件商店" else "Widgets",
-                sublabel = if (isZh) "添加插件" else "Store",
+                label = if (isZh) "component store" else "Widgets",
+                sublabel = if (isZh) "add plugin" else "Store",
                 active = false,
                 accent = Color(0xFFBF5AF2),
                 compact = isCompact,
@@ -488,8 +488,8 @@ private fun HubQuickControlsPage(
                 icon = { tint -> OpalGlyphIcon(ChromeGlyph.APPS_GRID, tint = tint, size = 17.dp) },
             )
             HubControlTile(
-                label = if (isZh) "设置与更多" else "Settings",
-                sublabel = if (isZh) "工作站台" else "Console",
+                label = if (isZh) "Settings and more" else "Settings",
+                sublabel = if (isZh) "workstation" else "Console",
                 active = false,
                 accent = colors.accentEmerald,
                 compact = isCompact,

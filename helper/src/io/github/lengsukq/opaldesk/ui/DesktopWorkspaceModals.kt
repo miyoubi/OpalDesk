@@ -53,8 +53,8 @@ import kotlin.math.roundToInt
 private val DPI_PRESET_OPTIONS = listOf(160, 200, 240, 320, 400)
 
 /**
- * Unified Exit & Save-to-Slot confirmation modal used both when exiting Desktop ("退出 DeX")
- * and when completely exiting OpalDesk ("完全退出 OpalDesk").
+ * Unified Exit & Save-to-Slot confirmation modal used both when exiting Desktop ("Exit DeX")
+ * and when completely exiting OpalDesk ("Exit OpalDesk completely").
  * Lets the user choose whether to save the current working config & layout and which of the 5 slots
  * (1..5) to save into, without forcing saves on every minor tweak during use.
  */
@@ -420,13 +420,13 @@ fun DexDpiSettingsPopover(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                OpalText(text = "实时 DPI", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                OpalText(text = "Real-time DPI", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 OpalStatusBadge(
-                    label = if (storeState.hasUnsavedChanges) "槽位 ${activeSlot.id + 1} · 未保存" else "槽位 ${activeSlot.id + 1}",
+                    label = if (storeState.hasUnsavedChanges) "Slot ${activeSlot.id + 1} · Not saved" else "Slot ${activeSlot.id + 1}",
                     color = if (storeState.hasUnsavedChanges) OpalPalette.AccentAmber else OpalPalette.AccentBlue,
                 )
             }
-            OpalButton(label = "完成", compact = true, filled = false, onClick = onDismiss)
+            OpalButton(label = "Finish", compact = true, filled = false, onClick = onDismiss)
         }
 
         GlobalDpiControlCard(
@@ -442,13 +442,13 @@ fun DexDpiSettingsPopover(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 OpalText(
-                    text = "当前窗口 (${distinctOpenWindows.size})",
+                    text = "Current window (${distinctOpenWindows.size})",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextSecondary,
                 )
                 OpalText(
-                    text = "拖动松手实时生效",
+                    text = "Drag and release to take effect in real time",
                     fontSize = 10.sp,
                     color = OpalPalette.TextMuted,
                 )
@@ -456,7 +456,7 @@ fun DexDpiSettingsPopover(
 
             if (distinctOpenWindows.isEmpty()) {
                 OpalText(
-                    text = "打开任意应用后，可在此实时拖动调节它的独立 DPI",
+                    text = "After opening any application, you can drag to adjust its independent DPI in real time.",
                     fontSize = 11.sp,
                     color = OpalPalette.TextMuted,
                 )
@@ -515,9 +515,9 @@ private fun GlobalDpiControlCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OpalText(text = "全局 DPI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(text = "Global DPI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             OpalText(
-                text = if (isCustomGlobal) "$draftGlobalDpi DPI" else "自动适配",
+                text = if (isCustomGlobal) "$draftGlobalDpi DPI" else "Automatic adaptation",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -525,7 +525,7 @@ private fun GlobalDpiControlCard(
             )
         }
         OpalSegmentedRow(
-            options = listOf("自动适配", "自定义"),
+            options = listOf("Automatic adaptation", "Customize"),
             selectedIndex = if (isCustomGlobal) 1 else 0,
             onSelect = { idx ->
                 if (idx == 0) {
@@ -625,7 +625,7 @@ private fun OpenWindowDpiControlCard(
                 )
                 if (customDpi > 0) {
                     OpalText(
-                        text = "重置",
+                        text = "reset",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = OpalPalette.AccentAmber,
@@ -655,13 +655,13 @@ private fun OpenWindowDpiControlCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 OpalText(
-                    text = "裁切顶部状态栏留白",
+                    text = "Crop the top status bar and leave it blank",
                     fontSize = 10.5.sp,
                     color = if (isCropTop) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
                     fontWeight = if (isCropTop) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 OpalText(
-                    text = if (isCropTop) "${cropDp}dp · 点击关闭" else "关闭",
+                    text = if (isCropTop) "${cropDp}dp · Click to close" else "closure",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isCropTop) OpalPalette.AccentBlue else OpalPalette.TextMuted,
@@ -687,7 +687,7 @@ private fun ClosedAppDpiOverridesSection(
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OpalText(
-            text = "已存独立 DPI · 未打开 (${closedOverrides.size})",
+            text = "Standalone DPI saved · not opened (${closedOverrides.size})",
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = OpalPalette.TextSecondary,
@@ -731,7 +731,7 @@ private fun ClosedAppDpiOverridesSection(
                         color = OpalPalette.AccentBlue,
                     )
                     OpalText(
-                        text = "移除",
+                        text = "Remove",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = OpalPalette.AccentDanger,

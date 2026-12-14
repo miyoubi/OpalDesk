@@ -31,7 +31,7 @@ internal fun MediaSettingsControls() {
         busy = false
         if (ok) return
         rollback()
-        Toast.makeText(ctx, if (zh) "引擎未能应用设置，请检查连接后重试。" else
+        Toast.makeText(ctx, if (zh) "The engine failed to apply settings, please check your connection and try again." else
             "Could not apply settings. Check the engine connection and retry.", Toast.LENGTH_SHORT).show()
     }
 
@@ -56,8 +56,8 @@ internal fun MediaSettingsControls() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!status.connected || busy) {
             val message = when {
-                busy -> if (zh) "正在应用…" else "Applying…"
-                zh -> "引擎未连接，音频偏好将保存在本机。"
+                busy -> if (zh) "Applying…" else "Applying…"
+                zh -> "The engine is not connected and audio preferences will be saved locally."
                 else -> "Engine offline. Audio preferences are saved locally."
             }
             OpalText(message, color = OpalPalette.TextSecondary, fontSize = 12.sp)

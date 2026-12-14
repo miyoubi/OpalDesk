@@ -188,12 +188,12 @@ fun InputBindingEditorModal(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     OpalText(
-                        text = if (isEditing) "编辑键鼠劫持映射" else "录制键鼠劫持映射",
+                        text = if (isEditing) "Edit keyboard and mouse hijacking mapping" else "Record keyboard and mouse hijacking mapping",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     OpalStatusBadge(
-                        label = if (daemonCaptureActive) "远程+本机监听中" else "本机监听中",
+                        label = if (daemonCaptureActive) "Remote + local monitoring" else "This machine is monitoring",
                         color = if (daemonCaptureActive) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
                     )
                 }
@@ -281,13 +281,13 @@ fun InputBindingEditorModal(
                         val cur = capturedEvent
                         if (cur == null) {
                             OpalText(
-                                text = "请在此处点击鼠标右键/中键/任意侧键，或按下键盘按键",
+                                text = "Please click the right mouse button/middle button/any side button of the mouse here, or press the keyboard button",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = OpalPalette.TextPrimary,
                             )
                             OpalText(
-                                text = "USB / 无线投屏端点击同样会自动捕获 · 支持 0x20/0x40 等扩展键码",
+                                text = "Clicking on the USB/wireless projection terminal will also automatically capture · Supports extended key codes such as 0x20/0x40",
                                 fontSize = 11.sp,
                                 color = OpalPalette.TextMuted,
                             )
@@ -319,7 +319,7 @@ fun InputBindingEditorModal(
                                 )
                             }
                             OpalText(
-                                text = "已捕获 · 再次按下可重新录制",
+                                text = "Captured · Press again to re-record",
                                 fontSize = 11.sp,
                                 color = OpalPalette.TextSecondary,
                             )
@@ -350,7 +350,7 @@ fun InputBindingEditorModal(
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                     ) {
                         OpalText(
-                            text = "触发键冲突：已存在绑定「$conflictAction」的规则，保存时将自动替换旧规则。",
+                            text = "Trigger key conflict: There is already a rule bound to \"$conflictAction\", and the old rule will be automatically replaced when saving.",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = OpalPalette.AccentAmber,
@@ -376,7 +376,7 @@ fun InputBindingEditorModal(
                 }
 
                 OpalText(
-                    text = "选择触发后的桌面动作",
+                    text = "Select the desktop action after triggering",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextSecondary,
@@ -443,7 +443,7 @@ fun InputBindingEditorModal(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OpalButton(
-                        label = "取消",
+                        label = "Cancel",
                         filled = false,
                         accent = OpalPalette.TextSecondary,
                         onClick = onDismiss,
@@ -451,9 +451,9 @@ fun InputBindingEditorModal(
                     )
                     OpalButton(
                         label = when {
-                            conflictingRule != null -> "替换并保存"
-                            isEditing -> "保存修改"
-                            else -> "保存映射"
+                            conflictingRule != null -> "Replace and save"
+                            isEditing -> "Save changes"
+                            else -> "Save mapping"
                         },
                         enabled = capturedEvent != null,
                         accent = if (conflictingRule != null) OpalPalette.AccentAmber else OpalPalette.AccentBlue,

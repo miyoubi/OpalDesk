@@ -73,13 +73,13 @@ internal fun InputBindingsSection(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 OpalText(
-                    text = "自定义键鼠劫持（USB/无线投屏与本机通用）",
+                    text = "Customized keyboard and mouse hijacking (common to USB/wireless screen mirroring and local machine)",
                     fontSize = if (compact) 11.5.sp else 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextPrimary,
                 )
                 OpalText(
-                    text = "点击条目即可编辑，支持录制任意鼠标侧键或键盘组合键，跨投屏端与本机统一生效",
+                    text = "Click an entry to edit it. It supports recording any mouse side keys or keyboard key combinations and takes effect uniformly across the projection screen and the local machine.",
                     fontSize = if (compact) 10.sp else 11.sp,
                     color = OpalPalette.TextMuted,
                 )
@@ -116,7 +116,7 @@ internal fun InputBindingsSection(
                     .background(if (hasRecent) OpalPalette.AccentEmerald else OpalPalette.TextMuted),
             )
             OpalText(
-                text = recentEventSummary ?: "实时状态：等待按键命中或录制（按下鼠标侧键将实时反馈）",
+                text = recentEventSummary ?: "Real-time state: waiting for key hit or recording (pressing the side mouse button will give real-time feedback)",
                 fontSize = if (compact) 10.sp else 10.5.sp,
                 fontFamily = if (hasRecent) FontFamily.Monospace else FontFamily.Default,
                 color = if (hasRecent) OpalPalette.TextPrimary else OpalPalette.TextMuted,
@@ -126,7 +126,7 @@ internal fun InputBindingsSection(
 
         if (rules.isEmpty()) {
             OpalText(
-                text = "当前暂无劫持规则，所有键鼠按键均原样透传给应用",
+                text = "There are currently no hijacking rules, and all keyboard and mouse buttons are transparently transmitted to the application as they are.",
                 fontSize = if (compact) 10.5.sp else 11.5.sp,
                 color = OpalPalette.TextMuted,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -169,7 +169,7 @@ internal fun InputBindingsSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OpalButton(
-                label = "+ 添加劫持映射",
+                label = "+ Add hijack mapping",
                 compact = true,
                 filled = true,
                 accent = OpalPalette.AccentBlue,
@@ -180,7 +180,7 @@ internal fun InputBindingsSection(
                 modifier = Modifier.weight(1.3f),
             )
             OpalButton(
-                label = "恢复默认",
+                label = "Restore default",
                 compact = true,
                 filled = false,
                 accent = OpalPalette.TextSecondary,
@@ -279,7 +279,7 @@ private fun InputBindingRuleRow(
                 )
             }
             OpalText(
-                text = "${rule.triggerType} · $hexCode · 点击编辑",
+                text = "${rule.triggerType} · $hexCode · Click to edit",
                 fontSize = if (compact) 9.5.sp else 10.5.sp,
                 fontFamily = FontFamily.Monospace,
                 color = OpalPalette.TextMuted,
@@ -317,7 +317,7 @@ private fun InputBindingRuleRow(
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             ) {
                 OpalText(
-                    text = "删除",
+                    text = "delete",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.AccentDanger,

@@ -14,14 +14,14 @@ import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys as Keys
 import io.github.lengsukq.opaldesk.search.SpotlightItem
 
 internal enum class ConsoleSettingsPage(val zh: String, val en: String, vararg val sections: String) {
-    DESKTOP("桌面与启动", "Desktop & startup", Keys.STARTUP_APPS, Keys.SLOTS_AUTO_LAYOUT),
-    MEDIA("音频与媒体", "Audio & media", Keys.AUDIO_MEDIA),
-    COMPANION("通知与设备协同", "Notifications & devices", Keys.NOTIFICATIONS_COMPANION),
-    CONNECT("USB 网络共享", "USB tethering", Keys.USB_TETHER_BETA),
-    LANGUAGE("语言", "Language", Keys.LANGUAGE),
-    ADVANCED("高级设置与自动化", "Advanced & automation", Keys.ENGINE_LOWLEVEL, Keys.AUTOMATION),
-    MAINTENANCE("诊断与维护", "Diagnostics & maintenance", Keys.MAINTENANCE),
-    ABOUT("关于与更新", "About & updates", Keys.APP_UPDATE_GUIDE);
+    DESKTOP("Desktop and startup", "Desktop & startup", Keys.STARTUP_APPS, Keys.SLOTS_AUTO_LAYOUT),
+    MEDIA("Audio and media", "Audio & media", Keys.AUDIO_MEDIA),
+    COMPANION("Notifications and device collaboration", "Notifications & devices", Keys.NOTIFICATIONS_COMPANION),
+    CONNECT("USB tethering", "USB tethering", Keys.USB_TETHER_BETA),
+    LANGUAGE("language", "Language", Keys.LANGUAGE),
+    ADVANCED("Advanced settings and automation", "Advanced & automation", Keys.ENGINE_LOWLEVEL, Keys.AUTOMATION),
+    MAINTENANCE("Diagnosis and maintenance", "Diagnostics & maintenance", Keys.MAINTENANCE),
+    ABOUT("About and updates", "About & updates", Keys.APP_UPDATE_GUIDE);
 
     fun title(isZh: Boolean) = if (isZh) zh else en
 
@@ -80,8 +80,8 @@ internal fun SpotlightItem.withSettingsDestination(zh: Boolean): SpotlightItem {
         else -> return this
     }
     val path = if (page == null) {
-        if (zh) "显示与外设" else "Display & peripherals"
-    } else if (zh) "设置 › ${page.zh}" else "Settings › ${page.en}"
+        if (zh) "Display and peripherals" else "Display & peripherals"
+    } else if (zh) "Settings › ${page.zh}" else "Settings › ${page.en}"
     return copy(
         title = if (zh) title else english,
         subtitle = if (zh) "$path · $subtitle" else path,

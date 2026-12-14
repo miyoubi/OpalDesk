@@ -83,7 +83,7 @@ internal fun DexImeSettingsBody(
                         muteHostOnCast,
                         hardKbdMode,
                         autoBridgeOnCast,
-                        "已切换输入法显示位置：${DexImeCatalog.displayModeTitle(nextMode)}",
+                        "The input method display position has been switched: ${DexImeCatalog.displayModeTitle(nextMode)}",
                     )
                 },
             )
@@ -135,7 +135,7 @@ private fun LiveDaemonImeStatusCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = "当前输入法：$activeLabel",
+                text = "Current input method: $activeLabel",
                 fontSize = if (compact) 11.5.sp else 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = OpalPalette.TextPrimary,
@@ -154,23 +154,23 @@ private fun LiveDaemonImeStatusCard(
         }
         val lockSummary = when {
             imeState.yieldedToDisplay0 ->
-                "当前在手机主屏输入，已临时让回原手机输入法（点回 DeX 窗口自动接管）"
+                "Currently typing on the home screen of the phone, the input method has been temporarily returned to the original phone input method (clicking back to the DeX window will automatically take over)"
             imeState.bridgeImeActive && bridgeEditor.inputActive && bridgeEditor.acceptingText ->
-                "内置投屏直输通道运行中 · 已绑定输入框 (${bridgeEditor.packageName.ifEmpty { "窗口" }})"
+                "The built-in direct screen projection channel is running · The input box has been bound (${bridgeEditor.packageName.ifEmpty {"窗口" }})"
             imeState.bridgeImeActive ->
-                "内置投屏直输通道已生效 · 本机零弹窗，直输不污染剪贴板（退出自动恢复）"
+                "The built-in screen projection direct transmission channel has taken effect · There are zero pop-up windows in this machine, and direct transmission does not pollute the clipboard (automatic recovery on exit)"
             imeState.imeLockApplied &&
                 imeState.effectiveWindowImePolicy == BridgeProtocol.DisplayImePolicy.LOCAL ->
-                "已锁定 $activeLabel · 将在当前桌面 / 投屏画面内弹出（退出自动恢复）"
+                "Locked $activeLabel · Will pop up in the current desktop/mirror screen (exit automatic recovery)"
             imeState.imeLockApplied ->
-                "已锁定 $activeLabel · 当前回退至手机主屏显示（退出自动恢复原输入法）"
+                "Locked $activeLabel · Currently returns to the home screen display of the mobile phone (exiting automatically restores the original input method)"
             lockedImeId.isNotBlank() && !imeState.dexSessionActive ->
-                "已预约锁定 · 进入 DeX 或投屏后自动切换"
+                "Scheduled lock · Automatically switch after entering DeX or mirroring"
             lockedImeId.isNotBlank() && imeState.dexSessionActive ->
-                "锁定未生效（请确认所选输入法已在系统启用）"
-            else -> "当前保持用户系统默认输入法（底层跨屏焦点防抢占已生效）"
+                "The lock is not effective (please confirm that the selected input method is enabled in the system)"
+            else -> "The user system's default input method is currently maintained (the underlying cross-screen focus anti-preemption is in effect)"
         }
-        val kbdNote = if (imeState.physicalKeyboardDetected) " · 已检测到实体/磁吸键盘" else ""
+        val kbdNote = if (imeState.physicalKeyboardDetected) "· Physical/magnetic keyboard detected" else ""
         OpalText(
             text = "$lockSummary$kbdNote",
             fontSize = if (compact) 10.sp else 11.sp,
@@ -196,7 +196,7 @@ private fun ImeDisplayLocationCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         OpalText(
-            text = "输入法显示位置",
+            text = "Input method display position",
             fontSize = if (compact) 11.5.sp else 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = OpalPalette.TextPrimary,
@@ -247,20 +247,20 @@ private fun LockedImeSelectorCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 OpalText(
-                    text = "输入法模式（自动 / 锁定）",
+                    text = "Input method mode (auto/locked)",
                     fontSize = if (compact) 11.5.sp else 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextPrimary,
                 )
                 OpalText(
-                    text = "自动：投屏用对端输入法，本机 DeX 与外接屏直调本机输入法（优先推荐微信输入法）",
+                    text = "Automatic: Use the peer input method for screencasting, and the local DeX and external screen directly adjust the local input method (WeChat input method is preferred)",
                     fontSize = if (compact) 9.8.sp else 10.8.sp,
                     color = OpalPalette.TextMuted,
                 )
             }
             Spacer(Modifier.width(6.dp))
             OpalButton(
-                label = "系统键盘",
+                label = "system keyboard",
                 compact = true,
                 filled = false,
                 accent = OpalPalette.AccentBlue,
@@ -269,20 +269,20 @@ private fun LockedImeSelectorCard(
         }
 
         ImeRadioOptionRow(
-            title = "自动（推荐）",
-            subtitle = "投屏用对端输入法 · 本机 DeX 与外屏直调本机能力",
+            title = "Automatic (recommended)",
+            subtitle = "Use the peer input method for screen mirroring · Directly adjust the native DeX and external screen capabilities of the native machine",
             selected = lockedImeId.isBlank(),
             isSystemCurrent = false,
             isBuiltInBridge = false,
             isRecommended = true,
             disabledWarning = false,
             compact = compact,
-            onClick = { onSelectLockedIme("", "已切换为自动输入法模式") },
+            onClick = { onSelectLockedIme("", "Switched to automatic input method mode") },
         )
 
         if (options.isEmpty()) {
             OpalText(
-                text = "暂未读取到已启用的系统输入法，可点击右上角「系统键盘」检查或刷新",
+                text = "The enabled system input method has not been read yet. You can click \"System Keyboard\" in the upper right corner to check or refresh.",
                 fontSize = 10.5.sp,
                 color = OpalPalette.TextMuted,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -300,7 +300,7 @@ private fun LockedImeSelectorCard(
                     disabledWarning = !opt.enabledInSystem,
                     compact = compact,
                     onClick = {
-                        onSelectLockedIme(opt.id, "已锁定输入法：${opt.label}（退出自动恢复）")
+                        onSelectLockedIme(opt.id, "Locked input method: ${opt.label} (exit automatic recovery)")
                     },
                 )
             }
@@ -350,16 +350,16 @@ private fun ImeRadioOptionRow(
                     maxLines = 1,
                 )
                 if (isRecommended) {
-                    ImeTagChip("推荐", OpalPalette.AccentEmerald)
+                    ImeTagChip("recommend", OpalPalette.AccentEmerald)
                 }
                 if (isBuiltInBridge) {
-                    ImeTagChip("投屏通道", OpalPalette.AccentCyan)
+                    ImeTagChip("Screen projection channel", OpalPalette.AccentCyan)
                 }
                 if (isSystemCurrent) {
-                    ImeTagChip("当前", OpalPalette.AccentEmerald, bgAlpha = 0.14f)
+                    ImeTagChip("current", OpalPalette.AccentEmerald, bgAlpha = 0.14f)
                 }
                 if (disabledWarning) {
-                    ImeTagChip("未启用", OpalPalette.AccentAmber)
+                    ImeTagChip("Not enabled", OpalPalette.AccentAmber)
                 }
             }
             OpalText(
@@ -428,9 +428,9 @@ internal fun applyDexImeConfig(
         autoBridgeImeOnCast = autoBridgeOnCast,
     ) { ok, _ ->
         val msg = when {
-            !connected -> "已保存配置，激活守护服务后自动生效"
+            !connected -> "The configuration has been saved and will automatically take effect after activating the guardian service."
             ok -> successMessage
-            else -> "配置已保存，但同步守护服务失败，请稍后重试"
+            else -> "The configuration has been saved, but the synchronization daemon service failed. Please try again later."
         }
         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
     }
@@ -442,6 +442,6 @@ internal fun openSystemImeSettingsFallback(ctx: Context) {
             Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     } catch (_: Throwable) {
-        Toast.makeText(ctx, "无法打开系统输入法设置", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, "Unable to open system input method settings", Toast.LENGTH_SHORT).show()
     }
 }

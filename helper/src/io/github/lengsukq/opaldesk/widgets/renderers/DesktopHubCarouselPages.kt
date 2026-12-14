@@ -65,22 +65,22 @@ internal fun HubNowPlayingPage(
     }
     val title = media.title.ifBlank {
         if (needsAccess) {
-            if (isZh) "需要通知使用权" else "Notification Access Needed"
+            if (isZh) "Notification of use rights required" else "Notification Access Needed"
         } else {
-            if (isZh) "暂无媒体播放" else "Nothing Playing"
+            if (isZh) "No media playback yet" else "Nothing Playing"
         }
     }
     val artist = when {
         media.artist.isNotBlank() -> media.artist
-        media.hasSession -> if (isZh) "未知艺术家" else "Unknown Artist"
-        needsAccess -> if (isZh) "授权后即可同步播放状态与封面" else "Grant access to sync tracks & artwork"
-        else -> if (isZh) "在手机播放音乐即可在此实时控制" else "Play audio on phone to sync controls"
+        media.hasSession -> if (isZh) "unknown artist" else "Unknown Artist"
+        needsAccess -> if (isZh) "After authorization, you can synchronize the playback status and cover" else "Grant access to sync tracks & artwork"
+        else -> if (isZh) "Play music on your phone and control it in real time here" else "Play audio on phone to sync controls"
     }
     val sourceLabel = media.appName.ifBlank {
         if (needsAccess) {
-            if (isZh) "未授权" else "Permission"
+            if (isZh) "Unauthorized" else "Permission"
         } else {
-            if (isZh) "正在播放" else "Now Playing"
+            if (isZh) "Now playing" else "Now Playing"
         }
     }
     val artSize = if (isCompact) 72.dp else 94.dp
@@ -161,7 +161,7 @@ internal fun HubNowPlayingPage(
                 if (needsAccess) {
                     WidgetGlassActionButton(
                         onClick = callbacks.onOpenNotificationAccess,
-                        label = if (isZh) "开启通知使用权" else "Grant Access",
+                        label = if (isZh) "Enable notification access" else "Grant Access",
                         accent = accent,
                         filled = true,
                         circular = false,
@@ -176,7 +176,7 @@ internal fun HubNowPlayingPage(
                             onClick = callbacks.onMediaPrev,
                             size = 34.dp,
                             accent = accent,
-                            contentDescription = if (isZh) "上一首" else "Previous",
+                            contentDescription = if (isZh) "Previous song" else "Previous",
                             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.PREV, tint, 14.dp) },
                         )
                         WidgetGlassActionButton(
@@ -185,9 +185,9 @@ internal fun HubNowPlayingPage(
                             accent = accent,
                             filled = true,
                             contentDescription = if (media.isPlaying) {
-                                if (isZh) "暂停" else "Pause"
+                                if (isZh) "pause" else "Pause"
                             } else {
-                                if (isZh) "播放" else "Play"
+                                if (isZh) "play" else "Play"
                             },
                             icon = { tint ->
                                 WidgetGlyphIcon(
@@ -201,7 +201,7 @@ internal fun HubNowPlayingPage(
                             onClick = callbacks.onMediaNext,
                             size = 34.dp,
                             accent = accent,
-                            contentDescription = if (isZh) "下一首" else "Next",
+                            contentDescription = if (isZh) "Next song" else "Next",
                             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.NEXT, tint, 14.dp) },
                         )
                     }
@@ -256,7 +256,7 @@ internal fun HubAlertsOtpPage(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     OpalText(
-                        text = if (isZh) "验证码速贴 · ${src.appName}" else "Quick OTP · ${src.appName}",
+                        text = if (isZh) "Verification code quick note · ${src.appName}" else "Quick OTP · ${src.appName}",
                         color = colors.accentEmerald,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -276,7 +276,7 @@ internal fun HubAlertsOtpPage(
                         callbacks.onCopyText(code)
                         copiedCode = code
                     },
-                    label = if (copied) (if (isZh) "已复制" else "Copied") else (if (isZh) "一键复制" else "Copy"),
+                    label = if (copied) (if (isZh) "Copied" else "Copied") else (if (isZh) "One-click copy" else "Copy"),
                     accent = colors.accentEmerald,
                     filled = true,
                     circular = false,
@@ -290,7 +290,7 @@ internal fun HubAlertsOtpPage(
         if (sorted.isEmpty()) {
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 OpalText(
-                    text = if (isZh) "暂无新通知 · 收到验证码将自动置顶" else "No new alerts · OTP codes auto-pin here",
+                    text = if (isZh) "No new notifications yet · Verification code will be automatically pinned to the top after receiving it" else "No new alerts · OTP codes auto-pin here",
                     color = colors.textMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -342,13 +342,13 @@ internal fun HubAlertsOtpPage(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = if (isZh) "共 ${sorted.size} 条通知" else "${sorted.size} alerts",
+                text = if (isZh) "A total of ${sorted.size} notifications" else "${sorted.size} alerts",
                 color = colors.textMuted,
                 fontSize = 10.5.sp,
             )
             WidgetGlassActionButton(
                 onClick = callbacks.onOpenNotifications,
-                label = if (isZh) "打开通知中心" else "Open Alerts",
+                label = if (isZh) "Open notification center" else "Open Alerts",
                 accent = colors.accentBlue,
                 active = true,
                 circular = false,

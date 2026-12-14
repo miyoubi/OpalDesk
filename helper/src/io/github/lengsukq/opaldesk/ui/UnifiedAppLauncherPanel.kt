@@ -134,7 +134,7 @@ private fun seedAvatarColor(pkg: String): Color =
  * 1. Local / External DeX App Drawer (`DexAppDrawerPopover`)
  * 2. Remote Standalone Floating Window Picker (`RemoteAppPickerModal`)
  *
- * Includes live search, global "按打开次数排序" toggle (default ON, persisted in [AppPrefs]),
+ * Includes live search, global "Sort by opens" toggle (default ON, persisted in [AppPrefs]),
  * subtle open-count badges, icon rendering with clean monogram fallback, and optional context menus.
  */
 @Composable
@@ -266,7 +266,7 @@ fun UnifiedAppLauncherPanel(
                     }
                 } else {
                     OpalText(
-                        text = if (isZh) "全部应用" else "All Apps",
+                        text = if (isZh) "All applications" else "All Apps",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = OpalPalette.TextSecondary,

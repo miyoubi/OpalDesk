@@ -39,7 +39,7 @@ private val panelRenderers: Map<String, @Composable (Boolean, Boolean, Map<Strin
         val remote by BridgeClient.remoteStatusFlow.collectAsState()
         if (remote.isPublicIpv6Enabled && LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY)
             DdnsSettingsCard(LocalContext.current, remote)
-        else OpalText(text = if (zh) "请先在手机主屏开启公网远程控制。" else "Enable public access on the phone first.",
+        else OpalText(text = if (zh) "Please enable public network remote control on the home screen of your mobile phone first." else "Enable public access on the phone first.",
             fontSize = 12.sp, color = OpalPalette.TextMuted)
     },
 )
@@ -62,16 +62,16 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
         loading = false
     }
     if (loading) {
-        OpalText(text = if (isZh) "正在读取插件配置…" else "Loading plugin settings…", fontSize = 12.sp)
+        OpalText(text = if (isZh) "Reading plugin configuration..." else "Loading plugin settings…", fontSize = 12.sp)
         return
     }
     val registered = options
     if (registered == null) {
-        OpalText(text = if (isZh) "插件配置暂不可用" else "Plugin settings unavailable", fontSize = 12.sp)
-        OpalButton(label = if (isZh) "重试" else "Retry", compact = true, filled = false, onClick = { retry++ })
+        OpalText(text = if (isZh) "Plug-in configuration is temporarily unavailable" else "Plugin settings unavailable", fontSize = 12.sp)
+        OpalButton(label = if (isZh) "Try again" else "Retry", compact = true, filled = false, onClick = { retry++ })
         return
     }
-    if (registered.isEmpty()) OpalText(text = if (isZh) "暂无额外配置" else "No extra settings", fontSize = 12.sp)
+    if (registered.isEmpty()) OpalText(text = if (isZh) "No additional configuration yet" else "No extra settings", fontSize = 12.sp)
     val values = registered.associate { it.id to it.value }
     fun change(option: PluginSettingOption, value: String) {
         if (!connected || !onPhone || saving || (option.kind != "ACTION" && option.value == value)) return
@@ -82,9 +82,9 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
                 val result = withContext(Dispatchers.IO) { BridgeClient.changeOfficialPluginSetting(id, version, option.id, value) }
                 val latest = withContext(Dispatchers.IO) { BridgeClient.readOfficialPluginSettings(id, version) }
                 options = latest
-                message = if (result.isEmpty() && latest != null) "" else if (isZh) "配置未能确认，请重新读取。" else "Setting not confirmed; reload settings."
+                message = if (result.isEmpty() && latest != null) "" else if (isZh) "The configuration could not be confirmed, please read again." else "Setting not confirmed; reload settings."
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = if (isZh) "保存失败" else "Save failed" }
+            catch (e: Exception) { message = if (isZh) "Save failed" else "Save failed" }
             finally { saving = false }
         }
     }
@@ -97,10 +97,10 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!onPhone) OpalText(text = if (isZh) "配置修改请在手机主屏完成。" else "Change settings on the phone.", fontSize = 11.5.sp, color = OpalPalette.AccentAmber)
+        if (!onPhone) OpalText(text = if (isZh) "Please complete configuration modifications on the home screen of your mobile phone." else "Change settings on the phone.", fontSize = 11.5.sp, color = OpalPalette.AccentAmber)
         val advancedIds = if (id == "carplay") setOf("accessory_pin", "accessory_peer", "algorithm", "wired_peer", "airplay_port") else emptySet()
         if (registered.any { it.id in advancedIds }) {
-            OpalButton(label = if (isZh) (if (advanced) "收起高级设置" else "高级设置（证书 / USB 网络）")
+            OpalButton(label = if (isZh) (if (advanced) "Collapse advanced settings" else "Advanced Settings (Certificates/USB Network)")
                 else (if (advanced) "Hide advanced settings" else "Advanced settings (certificate / USB network)"),
                 compact = true, filled = false, onClick = { advanced = !advanced })
         }
@@ -115,11 +115,11 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
                     }
                     val renderer = panelRenderers["$id.${option.id}"]
                     if (renderer != null) renderer(connected, isZh, values)
-                    else OpalText(text = if (isZh) "当前版本不支持此设置" else "Unsupported setting", fontSize = 11.5.sp, color = OpalPalette.TextMuted)
+                    else OpalText(text = if (isZh) "This setting is not supported in the current version" else "Unsupported setting", fontSize = 11.5.sp, color = OpalPalette.TextMuted)
                 } else GenericPluginOption(option, isZh, connected && onPhone && !saving) { change(option, it) }
             }
         }
-        if (saving) OpalText(text = if (isZh) "正在保存…" else "Saving…", fontSize = 11.5.sp, color = OpalPalette.AccentBlue)
+        if (saving) OpalText(text = if (isZh) "Saving…" else "Saving…", fontSize = 11.5.sp, color = OpalPalette.AccentBlue)
         if (message.isNotBlank()) OpalText(text = message, fontSize = 12.sp, color = OpalPalette.TextSecondary)
     }
 }
@@ -153,7 +153,7 @@ private fun GenericPluginOption(option: PluginSettingOption, zh: Boolean, enable
             if (enabled) {
                 OpalTextInput(value = draft, onValueChange = { draft = it.filterNot(Char::isISOControl).take(option.max) },
                     placeholder = option.title(zh), modifier = Modifier.fillMaxWidth())
-                OpalButton(label = if (zh) "应用" else "Apply", compact = true, enabled = draft != option.value,
+                OpalButton(label = if (zh) "application" else "Apply", compact = true, enabled = draft != option.value,
                     onClick = { onChange(draft) })
             } else OpalText(text = option.value, fontSize = 12.sp)
         }
@@ -162,8 +162,8 @@ private fun GenericPluginOption(option: PluginSettingOption, zh: Boolean, enable
             if (!confirm) OpalButton(label = option.title(zh), compact = true, filled = false, enabled = enabled,
                 onClick = { confirm = true })
             else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OpalButton(label = if (zh) "取消" else "Cancel", compact = true, filled = false, onClick = { confirm = false })
-                OpalButton(label = if (zh) "确认恢复" else "Confirm reset", compact = true, enabled = enabled,
+                OpalButton(label = if (zh) "Cancel" else "Cancel", compact = true, filled = false, onClick = { confirm = false })
+                OpalButton(label = if (zh) "Confirm recovery" else "Confirm reset", compact = true, enabled = enabled,
                     onClick = { confirm = false; onChange("") })
             }
         }
@@ -182,7 +182,7 @@ private fun PublicIpv6PluginPanel(connected: Boolean, isZh: Boolean) {
     OpalSwitchRow(
         title = stringResource(R.string.interconnect_public_ipv6_title),
         subtitle = if (remote.isLanShareActive) stringResource(R.string.interconnect_public_ipv6_hint)
-            else if (isZh) "请先开启局域网投屏共享" else "Enable LAN sharing first",
+            else if (isZh) "Please enable LAN screen sharing first" else "Enable LAN sharing first",
         checked = remote.isPublicIpv6Enabled,
         enabled = allowed && !busy,
         onCheckedChange = { enable ->
@@ -192,7 +192,7 @@ private fun PublicIpv6PluginPanel(connected: Boolean, isZh: Boolean) {
                 if (enable) BridgeProtocol.TlsBindScope.PUBLIC_IPV6 else BridgeProtocol.TlsBindScope.ALL) { busy = false }
         },
     )
-    if (!onPhone) OpalText(text = if (isZh) "请在手机主屏配置公网访问。" else "Configure public access on the phone.",
+    if (!onPhone) OpalText(text = if (isZh) "Please configure public network access on the home screen of your mobile phone." else "Configure public access on the phone.",
         fontSize = 11.sp, color = OpalPalette.TextMuted)
     if (remote.isPublicIpv6Enabled && onPhone) {
         if (remote.publicIpv6Address.isNotBlank()) {

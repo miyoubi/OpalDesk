@@ -50,11 +50,11 @@ internal fun KeyboardShortcutsBody(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 OpalSwitchRow(
-                    title = "启用桌面全局快捷键",
+                    title = "Enable desktop global shortcut keys",
                     subtitle = if (globalEnabled) {
-                        "下方各项可按需单独关闭，关闭后将直接透传给应用"
+                        "The following items can be turned off individually as needed, and will be directly transmitted to the application after being turned off."
                     } else {
-                        "已全部关闭 · 所有组合键原样透传给当前应用"
+                        "All closed · All key combinations are transmitted to the current application unchanged"
                     },
                     checked = globalEnabled,
                     onCheckedChange = onToggleGlobal,
@@ -73,7 +73,7 @@ internal fun KeyboardShortcutsBody(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OpalText(
-                text = "窗口控制",
+                text = "window control",
                 fontSize = if (compact) 11.sp else 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = OpalPalette.TextSecondary,
@@ -153,13 +153,13 @@ internal fun KeyboardShortcutsBody(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     OpalText(
-                        text = "一键分屏排版",
+                        text = "One-click split screen layout",
                         fontSize = if (compact) 11.5.sp else 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = OpalPalette.TextPrimary,
                     )
                     OpalText(
-                        text = "自动按列或网格排列当前可见窗口",
+                        text = "Automatically arrange currently visible windows in columns or grids",
                         fontSize = if (compact) 10.sp else 11.sp,
                         color = OpalPalette.TextMuted,
                     )
@@ -223,13 +223,13 @@ internal fun KeyboardShortcutsBody(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 OpalText(
-                    text = "输入法与常用直通",
+                    text = "Input method and common passthrough",
                     fontSize = if (compact) 11.sp else 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextSecondary,
                 )
                 OpalText(
-                    text = "始终直通应用",
+                    text = "Always pass-through to apps",
                     fontSize = 10.sp,
                     color = OpalPalette.TextMuted,
                 )

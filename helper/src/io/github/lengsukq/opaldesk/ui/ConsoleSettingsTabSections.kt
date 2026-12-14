@@ -379,9 +379,9 @@ internal fun ConsoleSessionMaintenanceCard(
                     Spacer(Modifier.height(10.dp))
                     OpalText(
                         when {
-                            stop && zh -> "将停止引擎并退出 OpalDesk。请先保存窗口中的工作。"
+                            stop && zh -> "The engine will be stopped and OpalDesk will exit. Please save your work in the window first."
                             stop -> "OpalDesk will stop the engine and exit. Save your work first."
-                            zh -> "将关闭所有窗口并移除任务，未保存的内容可能丢失。"
+                            zh -> "All windows will be closed and tasks removed, and unsaved content may be lost."
                             else -> "All windows and tasks will close. Unsaved changes may be lost."
                         },
                         fontSize = 13.sp, color = OpalPalette.TextSecondary,

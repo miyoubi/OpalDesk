@@ -143,7 +143,7 @@ fun ConsoleEngineSettingsTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (page == null) {
             MacGlassSectionCard(contentPadding = PaddingValues(5.dp)) {
-                SettingsLink(ChromeGlyph.SEARCH, text("搜索设置", "Search settings"), onClick = onSearch)
+                SettingsLink(ChromeGlyph.SEARCH, text("Search settings", "Search settings"), onClick = onSearch)
             }
             ConsoleSectionTitle(stringResource(R.string.console_group_engine))
             DashboardBentoTile(
@@ -167,32 +167,32 @@ fun ConsoleEngineSettingsTab(
                 )
             }
 
-            ConsoleSectionTitle(text("常用设置", "Essentials"))
+            ConsoleSectionTitle(text("Common settings", "Essentials"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
-                SettingsLink(ChromeGlyph.EXTERNAL_MONITOR, text("显示与画质", "Display & quality"),
+                SettingsLink(ChromeGlyph.EXTERNAL_MONITOR, text("Display and picture quality", "Display & quality"),
                     "$refreshLabel · DPI $dpiScale%") { navController.openSettingsLink(1, Keys.FPS_DPI) }
                 SettingsLink(ChromeGlyph.HOME_DESKTOP, Page.DESKTOP.title(zh),
-                    if (autoEnterDex) text("自动进入桌面", "Automatic desktop startup") else text("手动进入桌面", "Manual startup")) { open(Page.DESKTOP) }
-                SettingsLink(ChromeGlyph.KEYBOARD, text("输入与控制", "Input & controls"),
-                    text("快捷键、输入法", "Shortcuts and keyboard")) { navController.openSettingsLink(1, Keys.KEYBOARD_SHORTCUTS) }
+                    if (autoEnterDex) text("Automatically enter the desktop", "Automatic desktop startup") else text("Manually enter the desktop", "Manual startup")) { open(Page.DESKTOP) }
+                SettingsLink(ChromeGlyph.KEYBOARD, text("Input and control", "Input & controls"),
+                    text("Shortcut keys, input method", "Shortcuts and keyboard")) { navController.openSettingsLink(1, Keys.KEYBOARD_SHORTCUTS) }
             }
             ConsoleSectionTitle(stringResource(R.string.console_group_connectivity))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
-                SettingsLink(ChromeGlyph.WIFI, text("投屏与互联", "Casting & connections"),
-                    text("共享本机、连接设备", "Share or connect to a device")) { navController.openSettingsLink(0, Keys.INTERCONNECT) }
+                SettingsLink(ChromeGlyph.WIFI, text("Screencasting and Internet", "Casting & connections"),
+                    text("Share this machine and connect devices", "Share or connect to a device")) { navController.openSettingsLink(0, Keys.INTERCONNECT) }
                 SettingsLink(ChromeGlyph.MIC, Page.MEDIA.title(zh),
-                    if (splitAudioOn) text("按应用分流", "Per-app routing") else text("声音、麦克风、相机", "Sound, microphone, camera")) { open(Page.MEDIA) }
+                    if (splitAudioOn) text("Diversion by application", "Per-app routing") else text("sound, microphone, camera", "Sound, microphone, camera")) { open(Page.MEDIA) }
                 SettingsLink(ChromeGlyph.NOTIFICATIONS, Page.COMPANION.title(zh),
-                    if (notifAccessGranted) text("已授权通知访问", "Notification access granted") else text("未授权通知访问", "Notification access off")) { open(Page.COMPANION) }
+                    if (notifAccessGranted) text("Notification access authorized", "Notification access granted") else text("Unauthorized notification access", "Notification access off")) { open(Page.COMPANION) }
                 SettingsLink(ChromeGlyph.CONTROL_CENTER, Page.CONNECT.title(zh),
-                    if (usbTetherEnabled) text("已开启", "On") else text("已关闭", "Off")) { open(Page.CONNECT) }
+                    if (usbTetherEnabled) text("Already turned on", "On") else text("Closed", "Off")) { open(Page.CONNECT) }
             }
-            ConsoleSectionTitle(text("个性化", "Personalization"))
+            ConsoleSectionTitle(text("personalization", "Personalization"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
-                SettingsLink(ChromeGlyph.APPS_GRID, text("外观与壁纸", "Appearance & wallpaper")) { navController.openSettingsLink(1, Keys.APPEARANCE) }
+                SettingsLink(ChromeGlyph.APPS_GRID, text("Appearance and wallpaper", "Appearance & wallpaper")) { navController.openSettingsLink(1, Keys.APPEARANCE) }
                 SettingsLink(ChromeGlyph.ORIENTATION, Page.LANGUAGE.title(zh), languageNames[selectedLanguage]) { open(Page.LANGUAGE) }
             }
-            ConsoleSectionTitle(text("系统", "System"))
+            ConsoleSectionTitle(text("system", "System"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
                 SettingsLink(ChromeGlyph.CONSOLE, Page.ADVANCED.title(zh)) { open(Page.ADVANCED) }
                 SettingsLink(ChromeGlyph.RELOAD, Page.MAINTENANCE.title(zh)) { open(Page.MAINTENANCE) }
@@ -517,7 +517,7 @@ fun ConsoleEngineSettingsTab(
             )
         }
         if (page == Page.MAINTENANCE) {
-            SettingsLink(ChromeGlyph.CONSOLE, text("诊断日志", "Diagnostic logs")) {
+            SettingsLink(ChromeGlyph.CONSOLE, text("Diagnostic log", "Diagnostic logs")) {
                 navController.openSettingsLink(3, Keys.DIAGNOSTICS_LOGS)
             }
             ConsoleSessionMaintenanceCard(status = status, navController = navController, onStopEngine = onStopEngine)

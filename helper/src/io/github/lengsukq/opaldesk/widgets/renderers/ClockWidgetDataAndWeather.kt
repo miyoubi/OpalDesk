@@ -57,12 +57,12 @@ internal object HitokotoRepository {
     private const val TIMEOUT_MS = 5_000
 
     private val zhFallbacks = listOf(
-        HitokotoQuote("保持热爱，奔赴下一场山海。", "山海寄语"),
-        HitokotoQuote("凡是过往，皆为序章。", "莎士比亚"),
-        HitokotoQuote("慢下来，才能听见时间落下的声音。", "静思录"),
-        HitokotoQuote("心有微光，不惧长夜漫漫。", "星夜集"),
-        HitokotoQuote("专注当下这一刻，便是最高效的远行。", "效率手记"),
-        HitokotoQuote("愿你眼里有光，手里有风，脚下有路。", "清风集"),
+        HitokotoQuote("Keep your love and go to the next mountain and sea.", "Message from mountains and seas"),
+        HitokotoQuote("Everything in the past is a prologue.", "shakespeare"),
+        HitokotoQuote("Only when you slow down can you hear the sound of time falling.", "Quiet Thoughts"),
+        HitokotoQuote("There is a glimmer of light in my heart, and I am not afraid of the long night.", "Starry Night Collection"),
+        HitokotoQuote("Focusing on the present moment is the most efficient way to travel.", "Efficiency Notes"),
+        HitokotoQuote("May there be light in your eyes, wind in your hands, and a road under your feet.", "Qingfengji"),
     )
 
     private val enFallbacks = listOf(
@@ -83,7 +83,7 @@ internal object HitokotoRepository {
         val cachedText = prefs?.getString(KEY_TEXT, null)?.trim().orEmpty()
         val cachedSrc = prefs?.getString(KEY_SOURCE, null)?.trim().orEmpty()
         if (cachedText.isNotBlank()) {
-            return HitokotoQuote(cachedText, cachedSrc.ifBlank { if (isZh) "一言" else "Hitokoto" })
+            return HitokotoQuote(cachedText, cachedSrc.ifBlank { if (isZh) "One word" else "Hitokoto" })
         }
         return nextFallback(isZh)
     }
@@ -112,7 +112,7 @@ internal object HitokotoRepository {
                     val fromWho = json.optString("from_who").trim().takeIf { it.isNotEmpty() && it != "null" }
                     val fromWork = json.optString("from").trim().takeIf { it.isNotEmpty() && it != "null" }
                     val src = listOfNotNull(fromWho, fromWork).distinct().joinToString(" · ")
-                        .ifBlank { if (isZh) "一言" else "Hitokoto" }
+                        .ifBlank { if (isZh) "One word" else "Hitokoto" }
                     if (text.isNotBlank()) HitokotoQuote(text, src) else null
                 } else {
                     null
@@ -248,8 +248,8 @@ internal fun HubWeatherMiniCard(
             accent.copy(alpha = 0.28f),
         ),
     )
-    val cityLabel = weather.cityName.ifBlank { if (isZh) "本地天气" else "Local" }
-    val condLabel = if (weather.isPlaceholder) (if (isZh) "天气未更新" else "Unavailable") else WidgetWeatherRepository.describeWeatherCode(weather.weatherCode, isZh)
+    val cityLabel = weather.cityName.ifBlank { if (isZh) "local weather" else "Local" }
+    val condLabel = if (weather.isPlaceholder) (if (isZh) "Weather not updated" else "Unavailable") else WidgetWeatherRepository.describeWeatherCode(weather.weatherCode, isZh)
 
     Row(
         modifier = modifier

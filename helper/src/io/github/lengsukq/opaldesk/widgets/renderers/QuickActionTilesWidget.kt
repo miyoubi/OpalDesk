@@ -67,14 +67,14 @@ fun QuickActionTilesWidgetContent(
         QuickTileAction(
             id = "screen_blackout",
             title = if (workstation.isPhoneScreenOff) {
-                if (isZh) "已息屏" else "Blackout"
+                if (isZh) "Screen has expired" else "Blackout"
             } else {
-                if (isZh) "亮屏中" else "Screen On"
+                if (isZh) "The screen is on" else "Screen On"
             },
             subtitle = if (workstation.isPhoneScreenOff) {
-                if (isZh) "点按唤醒" else "Tap wake"
+                if (isZh) "Tap to wake" else "Tap wake"
             } else {
-                if (isZh) "本机息屏" else "Dim phone"
+                if (isZh) "Native screen" else "Dim phone"
             },
             accent = colors.accentBlue,
             active = workstation.isPhoneScreenOff,
@@ -84,14 +84,14 @@ fun QuickActionTilesWidgetContent(
         QuickTileAction(
             id = "split_layout",
             title = if (canQuickSplit) {
-                if (isZh) "一键分屏" else "Split View"
+                if (isZh) "One-click split screen" else "Split View"
             } else {
-                if (isZh) "窗口布局" else "Layouts"
+                if (isZh) "window layout" else "Layouts"
             },
             subtitle = if (canQuickSplit) {
-                if (isZh) "左右双开" else "Dual pane"
+                if (isZh) "left and right double opening" else "Dual pane"
             } else {
-                if (isZh) "控制中心" else "Arrange"
+                if (isZh) "control center" else "Arrange"
             },
             accent = colors.accentCyan,
             active = false,
@@ -106,8 +106,8 @@ fun QuickActionTilesWidgetContent(
         ),
         QuickTileAction(
             id = "trackpad",
-            title = if (isZh) "触控板" else "Trackpad",
-            subtitle = if (isZh) "虚拟指针" else "Pointer",
+            title = if (isZh) "trackpad" else "Trackpad",
+            subtitle = if (isZh) "virtual pointer" else "Pointer",
             accent = Color(0xFF5E5CE6),
             active = false,
             onClick = callbacks.onOpenTrackpad,
@@ -116,14 +116,14 @@ fun QuickActionTilesWidgetContent(
         QuickTileAction(
             id = "mute",
             title = if (workstation.isMuted) {
-                if (isZh) "已静音" else "Muted"
+                if (isZh) "muted" else "Muted"
             } else {
-                if (isZh) "声音开" else "Sound"
+                if (isZh) "sound on" else "Sound"
             },
             subtitle = if (workstation.isMuted) {
-                if (isZh) "点按恢复" else "Tap unmute"
+                if (isZh) "Tap restore" else "Tap unmute"
             } else {
-                if (isZh) "一键静音" else "Tap mute"
+                if (isZh) "One click to mute" else "Tap mute"
             },
             accent = if (workstation.isMuted) colors.accentDanger else colors.accentAmber,
             active = workstation.isMuted,
@@ -138,8 +138,8 @@ fun QuickActionTilesWidgetContent(
         ),
         QuickTileAction(
             id = "spotlight",
-            title = if (isZh) "全局搜索" else "Spotlight",
-            subtitle = if (isZh) "快捷启动" else "Search",
+            title = if (isZh) "global search" else "Spotlight",
+            subtitle = if (isZh) "Quick start" else "Search",
             accent = colors.accentBlue,
             active = false,
             onClick = callbacks.onOpenSpotlight,
@@ -147,8 +147,8 @@ fun QuickActionTilesWidgetContent(
         ),
         QuickTileAction(
             id = "control_center",
-            title = if (isZh) "控制中心" else "Control",
-            subtitle = if (isZh) "系统开关" else "Toggles",
+            title = if (isZh) "control center" else "Control",
+            subtitle = if (isZh) "System switch" else "Toggles",
             accent = colors.accentEmerald,
             active = false,
             onClick = callbacks.onOpenControlCenter,
@@ -156,8 +156,8 @@ fun QuickActionTilesWidgetContent(
         ),
         QuickTileAction(
             id = "widget_store",
-            title = if (isZh) "组件商店" else "Store",
-            subtitle = if (isZh) "添加组件" else "Widgets",
+            title = if (isZh) "component store" else "Store",
+            subtitle = if (isZh) "Add component" else "Widgets",
             accent = Color(0xFFBF5AF2),
             active = false,
             onClick = callbacks.onOpenWidgetStore,
@@ -165,8 +165,8 @@ fun QuickActionTilesWidgetContent(
         ),
         QuickTileAction(
             id = "edit_layout",
-            title = if (isZh) "编辑布局" else "Edit Grid",
-            subtitle = if (isZh) "排版整理" else "Customize",
+            title = if (isZh) "Edit layout" else "Edit Grid",
+            subtitle = if (isZh) "Typesetting and finishing" else "Customize",
             accent = Color(0xFFFF6B6B),
             active = false,
             onClick = callbacks.onToggleWidgetEditMode,

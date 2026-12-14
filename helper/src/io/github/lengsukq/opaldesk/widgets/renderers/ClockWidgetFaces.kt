@@ -227,7 +227,7 @@ internal fun LiquidDigitalClockFace(
                     )
                     if (!compactQuote) {
                         OpalText(
-                            text = if (isZh) "轻触切模拟表盘" else "Tap for analog",
+                            text = if (isZh) "Touch to switch analog dial" else "Tap for analog",
                             color = colors.textMuted,
                             fontSize = 10.sp,
                             maxLines = 1,
@@ -496,10 +496,10 @@ internal fun PomodoroRingTimerFace(
 ) {
     val colors = LocalOpalColors.current
     val phaseLabel = when {
-        isRunning && isBreakPhase -> if (isZh) "休息中" else "Resting"
-        isRunning -> if (isZh) "专注中" else "Focusing"
-        isBreakPhase -> if (isZh) "准备休息" else "Break Ready"
-        else -> if (isZh) "准备专注" else "Focus Ready"
+        isRunning && isBreakPhase -> if (isZh) "Resting" else "Resting"
+        isRunning -> if (isZh) "Concentrating" else "Focusing"
+        isBreakPhase -> if (isZh) "ready to rest" else "Break Ready"
+        else -> if (isZh) "Prepare to focus" else "Focus Ready"
     }
 
     if (sizeClass == WidgetSizeClass.COMPACT) {
@@ -524,7 +524,7 @@ internal fun PomodoroRingTimerFace(
             ) {
                 WidgetGlassActionButton(
                     onClick = onToggleRun,
-                    label = if (isRunning) (if (isZh) "暂停" else "Pause") else (if (isZh) "开始" else "Start"),
+                    label = if (isRunning) (if (isZh) "pause" else "Pause") else (if (isZh) "start" else "Start"),
                     accent = accent,
                     filled = true,
                     circular = false,
@@ -544,7 +544,7 @@ internal fun PomodoroRingTimerFace(
                         onClick = onReset,
                         circular = true,
                         size = 26.dp,
-                        contentDescription = if (isZh) "重置" else "Reset",
+                        contentDescription = if (isZh) "reset" else "Reset",
                         icon = { tint -> WidgetGlyphIcon(WidgetGlyph.RESET, tint, 12.dp) },
                     )
                 }
@@ -575,8 +575,8 @@ internal fun PomodoroRingTimerFace(
                 horizontalAlignment = Alignment.Start,
             ) {
                 OpalText(
-                    text = if (isBreakPhase) (if (isZh) "短暂休整 · 5 分钟" else "Short Break · 5 min")
-                    else (if (isZh) "深度专注 · 25 分钟" else "Deep Focus · 25 min"),
+                    text = if (isBreakPhase) (if (isZh) "Short break · 5 minutes" else "Short Break · 5 min")
+                    else (if (isZh) "Deep Focus · 25 minutes" else "Deep Focus · 25 min"),
                     color = colors.textPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -584,7 +584,7 @@ internal fun PomodoroRingTimerFace(
                 )
                 Spacer(Modifier.height(4.dp))
                 OpalText(
-                    text = if (isZh) "已完成 ${(progress * 100).roundToInt()}%" else "${(progress * 100).roundToInt()}% complete",
+                    text = if (isZh) "Completed ${(progress * 100).roundToInt()}%" else "${(progress * 100).roundToInt()}% complete",
                     color = colors.textSecondary,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -597,7 +597,7 @@ internal fun PomodoroRingTimerFace(
                 ) {
                     WidgetGlassActionButton(
                         onClick = onToggleRun,
-                        label = if (isRunning) (if (isZh) "暂停" else "Pause") else (if (isZh) "开始" else "Start"),
+                        label = if (isRunning) (if (isZh) "pause" else "Pause") else (if (isZh) "start" else "Start"),
                         accent = accent,
                         filled = true,
                         circular = false,
@@ -609,15 +609,15 @@ internal fun PomodoroRingTimerFace(
                         onClick = onReset,
                         circular = true,
                         size = 32.dp,
-                        contentDescription = if (isZh) "重置" else "Reset",
+                        contentDescription = if (isZh) "reset" else "Reset",
                         icon = { tint -> WidgetGlyphIcon(WidgetGlyph.RESET, tint, 13.dp) },
                     )
                 }
                 Spacer(Modifier.height(7.dp))
                 WidgetGlassActionButton(
                     onClick = onTogglePhase,
-                    label = if (isBreakPhase) (if (isZh) "切回 25m 专注" else "Switch to 25m Focus")
-                    else (if (isZh) "切换 5m 休息" else "Switch to 5m Break"),
+                    label = if (isBreakPhase) (if (isZh) "Switch back to 25m focus" else "Switch to 25m Focus")
+                    else (if (isZh) "Switch 5m break" else "Switch to 5m Break"),
                     circular = false,
                     size = 28.dp,
                     modifier = Modifier.fillMaxWidth(),

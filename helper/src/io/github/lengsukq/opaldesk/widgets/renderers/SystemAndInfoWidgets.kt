@@ -73,12 +73,12 @@ fun WorkstationStatusWidgetContent(
 
     val connLabel = status.connectionLabel.ifBlank {
         if (status.isConnected) {
-            if (isZh) "已连接" else "Connected"
+            if (isZh) "Connected" else "Connected"
         } else {
-            if (isZh) "未连接" else "Offline"
+            if (isZh) "Not connected" else "Offline"
         }
     }
-    val windowLabel = if (isZh) "${status.activeWindowCount} 窗口" else "${status.activeWindowCount} Win"
+    val windowLabel = if (isZh) "${status.activeWindowCount} window" else "${status.activeWindowCount} Win"
     val batteryLabel = if (status.batteryPercent in 0..100) "${status.batteryPercent}%" else "—"
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -150,7 +150,7 @@ fun WorkstationStatusWidgetContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     WorkstationQuickTile(
-                        label = if (isZh) "息屏" else "Screen",
+                        label = if (isZh) "breath screen" else "Screen",
                         sublabel = null,
                         active = status.isPhoneScreenOff,
                         accent = colors.accentCyan,
@@ -160,7 +160,7 @@ fun WorkstationStatusWidgetContent(
                         icon = { tint -> OpalGlyphIcon(ChromeGlyph.SCREEN_OFF, tint = tint, size = 16.dp) },
                     )
                     WorkstationQuickTile(
-                        label = if (isZh) "触控板" else "Pad",
+                        label = if (isZh) "trackpad" else "Pad",
                         sublabel = null,
                         active = false,
                         accent = colors.accentBlue,
@@ -170,7 +170,7 @@ fun WorkstationStatusWidgetContent(
                         icon = { tint -> WidgetGlyphIcon(WidgetGlyph.TRACKPAD, tint = tint, size = 16.dp) },
                     )
                     WorkstationQuickTile(
-                        label = if (isZh) "静音" else "Mute",
+                        label = if (isZh) "mute" else "Mute",
                         sublabel = null,
                         active = status.isMuted,
                         accent = colors.accentAmber,
@@ -186,7 +186,7 @@ fun WorkstationStatusWidgetContent(
                         },
                     )
                     WorkstationQuickTile(
-                        label = if (isZh) "控制" else "Center",
+                        label = if (isZh) "control" else "Center",
                         sublabel = null,
                         active = false,
                         accent = colors.accentBlue,
@@ -211,12 +211,12 @@ fun WorkstationStatusWidgetContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         WorkstationQuickTile(
-                            label = if (isZh) "手机息屏" else "Screen Off",
+                            label = if (isZh) "Mobile phone screen" else "Screen Off",
                             sublabel = if (showSublabel) {
                                 if (status.isPhoneScreenOff) {
-                                    if (isZh) "已息屏省电" else "Display off"
+                                    if (isZh) "Screen off to save power" else "Display off"
                                 } else {
-                                    if (isZh) "屏幕常亮" else "Display on"
+                                    if (isZh) "Screen always on" else "Display on"
                                 }
                             } else {
                                 null
@@ -229,9 +229,9 @@ fun WorkstationStatusWidgetContent(
                             icon = { tint -> OpalGlyphIcon(ChromeGlyph.SCREEN_OFF, tint = tint, size = 17.dp) },
                         )
                         WorkstationQuickTile(
-                            label = if (isZh) "触控板" else "Trackpad",
+                            label = if (isZh) "trackpad" else "Trackpad",
                             sublabel = if (showSublabel) {
-                                if (isZh) "手势与光标" else "Touch gestures"
+                                if (isZh) "Gestures and cursors" else "Touch gestures"
                             } else {
                                 null
                             },
@@ -250,12 +250,12 @@ fun WorkstationStatusWidgetContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         WorkstationQuickTile(
-                            label = if (isZh) "媒体静音" else "Mute Audio",
+                            label = if (isZh) "Media mute" else "Mute Audio",
                             sublabel = if (showSublabel) {
                                 if (status.isMuted) {
-                                    if (isZh) "已静音" else "Muted"
+                                    if (isZh) "muted" else "Muted"
                                 } else {
-                                    if (isZh) "声音开启" else "Sound on"
+                                    if (isZh) "sound on" else "Sound on"
                                 }
                             } else {
                                 null
@@ -274,9 +274,9 @@ fun WorkstationStatusWidgetContent(
                             },
                         )
                         WorkstationQuickTile(
-                            label = if (isZh) "控制中心" else "Control Center",
+                            label = if (isZh) "control center" else "Control Center",
                             sublabel = if (showSublabel) {
-                                if (isZh) "亮度与快捷项" else "Quick toggles"
+                                if (isZh) "Brightness and shortcuts" else "Quick toggles"
                             } else {
                                 null
                             },
@@ -453,8 +453,8 @@ fun NotificationOtpWidgetContent(
         )
         if (sorted.isEmpty()) {
             WidgetEmptyState(
-                title = if (isZh) "暂无新通知" else "All Caught Up",
-                subtitle = if (isZh) "收到验证码或消息时会自动显示" else "Incoming notifications and OTP codes appear here",
+                title = if (isZh) "No new notifications yet" else "All Caught Up",
+                subtitle = if (isZh) "Automatically displayed when verification code or message is received" else "Incoming notifications and OTP codes appear here",
                 accent = colors.accentBlue,
                 icon = { tint -> WidgetGlyphIcon(WidgetGlyph.BELL, tint, 17.dp) },
             )
@@ -487,7 +487,7 @@ fun NotificationOtpWidgetContent(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     OpalText(
-                                        text = if (isZh) "验证码速贴" else "Quick OTP",
+                                        text = if (isZh) "Verification code quick note" else "Quick OTP",
                                         color = colors.accentEmerald,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -518,9 +518,9 @@ fun NotificationOtpWidgetContent(
                                     copiedCode = code
                                 },
                                 label = if (isCopied) {
-                                    if (isZh) "已复制" else "Copied"
+                                    if (isZh) "Copied" else "Copied"
                                 } else {
-                                    if (isZh) "复制" else "Copy"
+                                    if (isZh) "copy" else "Copy"
                                 },
                                 accent = colors.accentEmerald,
                                 filled = true,
@@ -543,12 +543,12 @@ fun NotificationOtpWidgetContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         WidgetGlassBadge(
-                            text = if (isZh) "通知中心" else "Notifications",
+                            text = if (isZh) "Notification center" else "Notifications",
                             accent = colors.accentBlue,
                             leadingIcon = { tint -> WidgetGlyphIcon(WidgetGlyph.BELL, tint, 11.dp) },
                         )
                         OpalText(
-                            text = if (isZh) "${sorted.size} 条" else "${sorted.size}",
+                            text = if (isZh) "${sorted.size} Articles" else "${sorted.size}",
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -602,7 +602,7 @@ private fun NotificationRowCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = item.appName.ifBlank { if (isZh) "系统通知" else "System" },
+                text = item.appName.ifBlank { if (isZh) "System notification" else "System" },
                 color = colors.accentBlue,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -642,21 +642,21 @@ private fun formatOtpDisplay(code: String): String =
     if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3)}" else code
 
 private fun formatRelativeTime(timestampMs: Long, isZh: Boolean): String {
-    if (timestampMs <= 0L) return if (isZh) "刚刚" else "now"
+    if (timestampMs <= 0L) return if (isZh) "just" else "now"
     val diffSec = ((System.currentTimeMillis() - timestampMs) / 1000L).coerceAtLeast(0L)
     return when {
-        diffSec < 60L -> if (isZh) "刚刚" else "now"
+        diffSec < 60L -> if (isZh) "just" else "now"
         diffSec < 3600L -> {
             val m = diffSec / 60L
-            if (isZh) "${m}分钟前" else "${m}m"
+            if (isZh) "${m} minutes ago" else "${m}m"
         }
         diffSec < 86400L -> {
             val h = diffSec / 3600L
-            if (isZh) "${h}小时前" else "${h}h"
+            if (isZh) "${h} hours ago" else "${h}h"
         }
         else -> {
             val d = diffSec / 86400L
-            if (isZh) "${d}天前" else "${d}d"
+            if (isZh) "${d} days ago" else "${d}d"
         }
     }
 }

@@ -67,11 +67,11 @@ internal fun NearbyVehicles(installed: Set<Id>, zh: Boolean, choose: (VehicleCan
             scanning = false
         }
     }
-    if (denied && !granted) OpalText(if (zh) "请在系统设置中允许附近设备和本地网络权限。" else "Allow nearby devices and local network access in Settings.")
+    if (denied && !granted) OpalText(if (zh) "Please allow nearby devices and local network permissions in your system settings." else "Allow nearby devices and local network access in Settings.")
     if (granted && scanning && !dismissed) {
-        OpalText(if (zh) "正在查找附近车机，请打开车机互联配对页…" else "Searching nearby. Open the receiver pairing screen…")
+        OpalText(if (zh) "Looking for nearby car and machine, please open the car-machine interconnection pairing page..." else "Searching nearby. Open the receiver pairing screen…")
     } else {
-        OpalButton(if (zh) "查找附近车机" else "Find nearby receivers", {
+        OpalButton(if (zh) "Find nearby vehicles" else "Find nearby receivers", {
             dismissed = false
             if (granted) attempt++ else permission.launch(projectionPermissions())
         }, compact = true)
@@ -81,12 +81,12 @@ internal fun NearbyVehicles(installed: Set<Id>, zh: Boolean, choose: (VehicleCan
         Box(Modifier.fillMaxSize().background(OpalPalette.ScrimColor).padding(20.dp), contentAlignment = Alignment.Center) {
             MacGlassSectionCard(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OpalText(if (zh) "发现可能的车机" else "Possible receivers nearby")
-                    OpalText(if (zh) "请在驻车时确认设备。蓝牙音响也可能出现在这里，CarPlay 需要验证车机身份。"
+                    OpalText(if (zh) "Discover possible vehicles" else "Possible receivers nearby")
+                    OpalText(if (zh) "Please confirm the device while parking. Bluetooth speakers may also appear here, and CarPlay needs to verify the identity of the car."
                         else "Confirm while parked. Car audio may also appear. CarPlay requires receiver identity verification.")
                     candidates.values.forEach { peer ->
                         val title = if (peer.plugin == Id.CARPLAY) "CarPlay" else "ICCOA"
-                        val action = if (!peer.needsBond) "" else if (zh) " · 去配对" else " · Pair"
+                        val action = if (!peer.needsBond) "" else if (zh) "· Go to matchmaking" else " · Pair"
                         OpalButton("$title · ${peer.label}$action", {
                             if (peer.needsBond) {
                                 runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
@@ -97,7 +97,7 @@ internal fun NearbyVehicles(installed: Set<Id>, zh: Boolean, choose: (VehicleCan
                             }
                         }, Modifier.fillMaxWidth())
                     }
-                    OpalButton(if (zh) "暂不连接" else "Dismiss", { dismissed = true }, filled = false)
+                    OpalButton(if (zh) "Not connected yet" else "Dismiss", { dismissed = true }, filled = false)
                 }
             }
         }

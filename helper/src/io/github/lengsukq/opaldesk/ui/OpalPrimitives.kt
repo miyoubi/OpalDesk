@@ -235,7 +235,7 @@ fun Modifier.liquidGlassSurface(
  * Single-gesture unified desktop context-menu modifier (zero race between right-click and tap!):
  * - Physical Mouse Right-Click (`BUTTON_SECONDARY`) fires [onContextAction] immediately with
  *   exact root-canvas pixel coordinates and drains the gesture until release so [onPrimaryTap] NEVER fires.
- * - Touchscreen Long-Press fires [onContextAction] ("长按等于右键") with exact root-canvas coordinates.
+ * - Touchscreen Long-Press fires [onContextAction] ("Long press equals right click") with exact root-canvas coordinates.
  * - Left-Click / Single Tap fires [onPrimaryTap] cleanly; dragging beyond touchSlop yields to scrolling.
  */
 @Composable

@@ -85,56 +85,56 @@ object WorkstationShortcutCatalog {
     val windowShortcuts: List<ShortcutCheatItem> = listOf(
         ShortcutCheatItem(
             keys = listOf("Alt", "Space"),
-            title = "全局搜索 Spotlight",
-            subtitle = "亦支持 Ctrl+K · 秒搜窗口、应用、桌面指令与设置",
+            title = "Global Search Spotlight",
+            subtitle = "Also supports Ctrl+K · Second search window, application, desktop commands and settings",
             toggleId = WorkstationShortcutId.OPEN_SPOTLIGHT,
         ),
         ShortcutCheatItem(
             keys = listOf("Alt", "Tab"),
-            title = "切换聚焦窗口",
-            subtitle = "在已打开窗口间循环切换",
+            title = "Switch focus window",
+            subtitle = "Cycle through open windows",
             toggleId = WorkstationShortcutId.SWITCH_WINDOW,
         ),
         ShortcutCheatItem(
             keys = listOf("Ctrl", "W"),
-            title = "关闭当前窗口",
-            subtitle = "与浏览器标签或终端冲突时可单独关闭",
+            title = "Close current window",
+            subtitle = "Can be closed separately when conflicting with browser tabs or terminals",
             toggleId = WorkstationShortcutId.CLOSE_WINDOW,
         ),
         ShortcutCheatItem(
             keys = listOf("Alt", "Enter"),
-            title = "全屏 / 还原窗口",
-            subtitle = "切换当前聚焦窗口的真全屏状态",
+            title = "Full screen/restore window",
+            subtitle = "Toggles the true full-screen state of the currently focused window",
             toggleId = WorkstationShortcutId.TOGGLE_FULLSCREEN,
         ),
         ShortcutCheatItem(
             keys = listOf("Esc"),
-            title = "退出窗口全屏",
-            subtitle = "仅在窗口全屏时生效，非全屏直接透传应用",
+            title = "Exit window full screen",
+            subtitle = "It only takes effect when the window is full screen. If it is not full screen, the application will be transparently transmitted directly.",
             toggleId = WorkstationShortcutId.EXIT_FULLSCREEN_ESC,
         ),
     )
 
     val tilingShortcuts: List<ShortcutCheatItem> = listOf(
-        ShortcutCheatItem(listOf("Alt", "2"), "左右双分屏", "两列等宽", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "3"), "三列并排", "三列等宽", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "4"), "四列并排", "四列等宽", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "5"), "五列并排", "五列等宽", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "G"), "2×2 四宫格", "四窗网格", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "6"), "3×2 六宫格", "六窗网格", WorkstationShortcutId.WINDOW_TILING),
-        ShortcutCheatItem(listOf("Alt", "8"), "4×2 八宫格", "八窗网格", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "2"), "Left and right dual screen", "Two columns of equal width", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "3"), "three rows side by side", "Three columns of equal width", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "4"), "four rows side by side", "Four columns of equal width", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "5"), "Five columns side by side", "Five columns of equal width", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "G"), "2×2 four-square grid", "Four window grid", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "6"), "3×2 six-square grid", "Six window grid", WorkstationShortcutId.WINDOW_TILING),
+        ShortcutCheatItem(listOf("Alt", "8"), "4×2 eight square grid", "eight window grid", WorkstationShortcutId.WINDOW_TILING),
     )
 
     val passthroughShortcuts: List<ShortcutCheatItem> = listOf(
         ShortcutCheatItem(
             keys = listOf("Shift", "Space"),
-            title = "切换中英文 / 输入法",
-            subtitle = "亦支持 Ctrl+Space 与键盘地球键，直达当前窗口",
+            title = "Switch between Chinese and English/input method",
+            subtitle = "Also supports Ctrl+Space and keyboard globe key to reach the current window directly.",
         ),
         ShortcutCheatItem(
             keys = listOf("Ctrl", "C / V / A"),
-            title = "复制 / 粘贴 / 全选",
-            subtitle = "始终直接透传给当前应用，不受快捷键开关影响",
+            title = "Copy / Paste / Select All",
+            subtitle = "It is always transmitted directly to the current application and is not affected by the shortcut key switch.",
         ),
     )
 
@@ -161,18 +161,18 @@ object WorkstationShortcutCatalog {
     fun formatCompactStatus(globalEnabled: Boolean, disabledIds: Set<String>): String {
         val active = countActiveGlobalShortcuts(globalEnabled, disabledIds)
         return when {
-            !globalEnabled || active == 0 -> "已关闭"
-            active == totalGlobalShortcutCount -> "已开启 · ${totalGlobalShortcutCount}项"
-            else -> "已开启 · $active/${totalGlobalShortcutCount}项"
+            !globalEnabled || active == 0 -> "Closed"
+            active == totalGlobalShortcutCount -> "Already enabled · ${totalGlobalShortcutCount} item"
+            else -> "Already enabled · $active/${totalGlobalShortcutCount} item"
         }
     }
 
     fun formatDetailSubtitle(globalEnabled: Boolean, disabledIds: Set<String>): String {
         val active = countActiveGlobalShortcuts(globalEnabled, disabledIds)
         return when {
-            !globalEnabled || active == 0 -> "已关闭 · 组合键直接透传给当前应用"
-            active == totalGlobalShortcutCount -> "全部 $totalGlobalShortcutCount 项生效 · 查看列表或按需关闭"
-            else -> "已启用 $active/$totalGlobalShortcutCount 项 · 点击查看与调整"
+            !globalEnabled || active == 0 -> "Closed · The key combination is directly transmitted to the current application"
+            active == totalGlobalShortcutCount -> "All $totalGlobalShortcutCount items are in effect · View the list or close as needed"
+            else -> "$active/$totalGlobalShortcutCount items have been enabled · Click to view and adjust"
         }
     }
 
@@ -364,7 +364,7 @@ fun DexKeyboardShortcutsPopover(
 }
 
 /**
- * Inner content for [OpalCollapsibleSectionCard] in Tab 1 ("显示与外设") without nested outer glass cards.
+ * Inner content for [OpalCollapsibleSectionCard] in Tab 1 ("Display and peripherals") without nested outer glass cards.
  */
 @Composable
 fun ConsoleKeyboardShortcutsSectionContent() {
@@ -413,7 +413,7 @@ fun ConsoleKeyboardShortcutsSectionContent() {
 }
 
 /**
- * Console Settings card under "显示与外设 → 键鼠与壁纸" allowing users to discover all
+ * Console Settings card under "Display and Peripherals → Keyboard, Mouse and Wallpaper" allowing users to discover all
  * OpalDesk keyboard shortcuts and toggle them globally or individually before entering DeX.
  */
 @Composable
@@ -453,8 +453,8 @@ fun ConsoleKeyboardShortcutsCard(
 
         Spacer(Modifier.height(8.dp))
         OpalSwitchRow(
-            title = "启用桌面全局快捷键",
-            subtitle = "关闭后，Alt+Tab / Ctrl+W / Alt+Enter / 分屏等组合键全部原样透传给当前应用",
+            title = "Enable desktop global shortcut keys",
+            subtitle = "After closing, Alt+Tab / Ctrl+W / Alt+Enter / Split screen and other key combinations are transparently transmitted to the current application as they are.",
             checked = globalEnabled,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
         )
@@ -478,7 +478,7 @@ fun ConsoleKeyboardShortcutsCard(
                 modifier = Modifier.weight(1f),
             ) {
                 OpalText(
-                    text = if (expanded) "收起快捷键列表" else "查看全部快捷键与单独开关",
+                    text = if (expanded) "Collapse shortcut list" else "View all shortcut keys and individual switches",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.AccentBlue,
@@ -490,7 +490,7 @@ fun ConsoleKeyboardShortcutsCard(
             ) {
                 if (customized && expanded) {
                     OpalText(
-                        text = "恢复默认",
+                        text = "Restore default",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = OpalPalette.AccentBlue,
@@ -502,7 +502,7 @@ fun ConsoleKeyboardShortcutsCard(
                     )
                 }
                 OpalText(
-                    text = if (expanded) "收起 ▴" else "展开 ▾",
+                    text = if (expanded) "Collapse ▴" else "Expand ▾",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = OpalPalette.TextSecondary,

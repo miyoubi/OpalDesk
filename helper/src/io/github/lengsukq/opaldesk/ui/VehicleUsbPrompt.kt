@@ -46,7 +46,7 @@ internal fun VehicleUsbPrompt(versions: Map<Id, Long>, enabled: Boolean, zh: Boo
         if (granted && enabled && candidate == Id.CARPLAY) connect(Id.CARPLAY)
         denied = !granted
     }
-    if (denied) OpalText(if (zh) "请允许本地网络访问后重试 USB 网络连接。" else "Allow local network access to retry USB.")
+    if (denied) OpalText(if (zh) "Please allow local network access and retry the USB network connection." else "Allow local network access to retry USB.")
     if (!enabled || !resumed || candidate == null || candidate == handled) return false
     val iccoa = candidate == Id.ICCOA
     OpalPortalDialog(modalKey = "vehicle-usb", onDismissRequest = { handled = candidate }) {
@@ -55,16 +55,16 @@ internal fun VehicleUsbPrompt(versions: Map<Id, Long>, enabled: Boolean, zh: Boo
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OpalText(if (iccoa) "ICCOA Carlink · USB" else "CarPlay · USB")
                     OpalText(if (iccoa) {
-                        if (zh) "检测到 Carlink 配件。请在驻车时确认连接并允许 USB 访问。" else "Carlink accessory detected. Confirm while parked and allow USB access."
+                        if (zh) "Carlink accessory detected. Please confirm connection and allow USB access while parking." else "Carlink accessory detected. Confirm while parked and allow USB access."
                     } else {
-                        if (zh) "发现 USB 网络。确认连接的是车机，并已在 CarPlay 设置中填写车机 IP 后再继续。" else "USB network detected. Confirm this is your receiver and its IP is saved in CarPlay settings."
+                        if (zh) "USB network discovered. Confirm that the car is connected and the car IP has been filled in in the CarPlay settings before continuing." else "USB network detected. Confirm this is your receiver and its IP is saved in CarPlay settings."
                     })
-                    OpalButton(if (zh) "连接" else "Connect", {
+                    OpalButton(if (zh) "connect" else "Connect", {
                         handled = candidate
                         if (!iccoa && Build.VERSION.SDK_INT >= 37) permission.launch("android.permission.ACCESS_LOCAL_NETWORK")
                         else connect(candidate)
                     }, Modifier.fillMaxWidth())
-                    OpalButton(if (zh) "暂不连接" else "Dismiss", { handled = candidate }, filled = false)
+                    OpalButton(if (zh) "Not connected yet" else "Dismiss", { handled = candidate }, filled = false)
                 }
             }
         }
