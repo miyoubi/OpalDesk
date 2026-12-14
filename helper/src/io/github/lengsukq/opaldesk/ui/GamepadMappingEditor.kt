@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.setGamepadSuspendedAsync
 import io.github.lengsukq.opaldesk.gamepad.AimCurve
 import io.github.lengsukq.opaldesk.gamepad.CameraMode
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonConfig
@@ -60,6 +63,10 @@ internal fun GamepadMappingEditor(
     var area by remember(packageName) { mutableStateOf(IntSize.Zero) }
 
     if (profile == null) return
+    DisposableEffect(windowId) {
+        BridgeClient.setGamepadSuspendedAsync(true)
+        onDispose { BridgeClient.setGamepadSuspendedAsync(false) }
+    }
     val selected = profile.buttons.firstOrNull { it.id == selectedId }
 
     Box(modifier.fillMaxSize()) {

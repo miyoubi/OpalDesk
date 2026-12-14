@@ -210,6 +210,7 @@ object BridgeClient {
         DesktopSessionCoordinator.onDaemonIdentityChanged()
         _statusFlow.value = DaemonStatus()
         OpalLogStore.i("IPC", "Daemon Binder connected")
+        io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository.pushAll(appContext)
         DaemonPostmortemCollector.onDaemonBinderConnected()
         try {
             next.linkToDeath({

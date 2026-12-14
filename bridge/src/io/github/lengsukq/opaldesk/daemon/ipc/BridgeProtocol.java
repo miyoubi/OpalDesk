@@ -168,6 +168,7 @@ public final class BridgeProtocol {
     public static final int TX_SET_GAMEPAD_MAPPING = 121;
     public static final int TX_GAMEPAD_GYRO = 122;
     public static final int TX_GET_GAMEPAD_STATE = 123;
+    public static final int TX_SET_GAMEPAD_SUSPENDED = 124;
     public static final int TX_SET_EXTERNAL_GESTURE_NAV = 108;
     public static final int TX_SHUTDOWN = 99;
 

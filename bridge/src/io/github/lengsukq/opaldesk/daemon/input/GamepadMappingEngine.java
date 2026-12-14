@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
+import android.content.Context;
 import android.os.Vibrator;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -8,534 +9,600 @@ import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 
-import java.io.DataInputStream;
-import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Reads physical gamepad events as shell and maps them to touch injection inside each app's
- * VirtualDisplay. Profiles are pushed by the helper as a compact line format.
+ * Faithful Android port of OpenMapper's gamepad engine, hosted in the OpalDesk shell daemon.
+ * It reads /dev/input, runs a 120-240Hz processing loop and injects multi-touch into each
+ * managed app's VirtualDisplay through PerDisplayInputRouter.
  */
 public enum GamepadMappingEngine {
     INSTANCE;
 
-    private static final int EV_KEY = 0x01;
-    private static final int EV_ABS = 0x03;
-    private static final int ABS_X = 0x00, ABS_Y = 0x01;
-    private static final int ABS_RX = 0x03, ABS_RY = 0x04;
-    private static final int ABS_Z = 0x09, ABS_RZ = 0x05;
-    private static final int TRIGGER_THRESHOLD = 96;
-    private static final long TAP_MS = 60L;
+    private static final int EV_ACTIVE_MIN = 3;
+    private static final int ROLE_NORMAL = 0, ROLE_FIRE = 1, ROLE_RELOAD = 2, ROLE_ADS = 3,
+            ROLE_AIM = 4, ROLE_TOGGLE_RECOIL = 5, ROLE_TOGGLE_STRAFE = 6, ROLE_SWITCH = 7;
+    private static final int POINTER_JOYSTICK = 0;
+    private static final int POINTER_CAM_A = 1, POINTER_CAM_B = 2;
+    private static final int POINTER_BUTTON_START = 3, MAX_POINTERS = 10;
+    private static final int TAP_MIN_MS = 42, TAP_RANGE_MS = 36;
 
-    private static final class CameraCfg {
-        int mode, curve;
-        float sx = 1f, sy = 1f, ads = .6f, recoilSpeed = 1f, gyroSens = 1f;
-        boolean invertX, invertY, antiRecoil, gyro;
-        String adsKey = "TRIGGER_R2";
-    }
+    private static final class Runtime {
+        final GamepadProfile profile;
+        final AtomicBoolean firing = new AtomicBoolean(false);
+        final AtomicBoolean ads = new AtomicBoolean(false);
+        final Map<String, Integer> activePointers = new ConcurrentHashMap<>();
+        final int[] freePointers = new int[MAX_POINTERS - POINTER_BUTTON_START];
+        final Map<String, GamepadProfile.Button> rapidJobs = new ConcurrentHashMap<>();
+        final GamepadProfile.Button[] taps = new GamepadProfile.Button[16];
+        final long[] tapMove = new long[16], tapRelease = new long[16];
+        final float[] tapX = new float[16], tapY = new float[16];
+        final java.util.Set<String> rawHeld = ConcurrentHashMap.newKeySet();
+        boolean cameraActive, cameraPointerB, joystickActive, jiggleActive;
+        int cameraPointer = POINTER_CAM_A;
+        float cameraX, cameraY, smoothDx, smoothDy, gyroDx, gyroDy, gyroSmoothX, gyroSmoothY;
+        long cameraDown, joystickDown, jiggleDown, ditherPhase;
+        int lastJiggleDirection = -1;
+        long jiggleStart;
+        float jiggleFromX, jiggleToX, jiggleFromY, jiggleToY, jiggleDuration;
+        boolean jiggleStarted;
+        final List<GamepadProfile.Button> aimStack = new ArrayList<>();
 
-    private static final class JoyCfg {
-        float dz = .08f, odz = .95f, radius = .12f, jiggleRandom = .35f, jiggleSpeed = 1f, sprint = .85f;
-        boolean raa, jiggle, jigglePattern, jiggleHuman;
-    }
-
-    private static final class SettingsCfg {
-        int hz = 120;
-        boolean haptic = true, hapticFire = true, hapticReload = true;
-        float intensity = .8f, aimRadius = .12f, aimDz = .15f;
-    }
-
-    private static final class Button {
-        final String key;
-        final float x, y, radius, jitter;
-        final int mode, rapidHz, role;
-        final String combo;
-        final int type;
-        boolean joystickActive;
-
-        Button(String key, float x, float y, float radius, float jitter, int mode, int rapidHz,
-               int role, String combo, int pointerId, int type) {
-            this.key = key;
-            this.x = x;
-            this.y = y;
-            this.radius = radius;
-            this.jitter = jitter;
-            this.mode = mode;
-            this.rapidHz = rapidHz;
-            this.role = role;
-            this.combo = combo;
-            this.pointerId = pointerId;
-            this.type = type;
+        Runtime(GamepadProfile profile) {
+            this.profile = profile;
+            resetFree();
         }
 
-        int pointerId;
-        long downTime;
-        boolean held;
-        ScheduledExecutorService rapid;
-    }
+        void resetFree() {
+            for (int i = 0; i < freePointers.length; i++) freePointers[i] = POINTER_BUTTON_START + i;
+        }
 
-    private static final class Profile {
-        final String pkg;
-        final CameraCfg camera = new CameraCfg();
-        final JoyCfg joy = new JoyCfg();
-        final SettingsCfg settings = new SettingsCfg();
-        final List<Button> buttons = new ArrayList<>();
-        boolean adsHeld;
-        float joyLeftX, joyLeftY, joyRightX, joyRightY;
-        float gyroDx, gyroDy;
-        long cameraDownTime, jiggleDownTime;
-        boolean cameraActive, jiggleActive;
-        int cameraPointer = 9;
-        int jigglePointer = 10;
+        int alloc(String id) {
+            Integer active = activePointers.get(id);
+            if (active != null) return active;
+            for (int i = 0; i < freePointers.length; i++) {
+                int pid = freePointers[i];
+                if (pid != 0) {
+                    freePointers[i] = 0;
+                    activePointers.put(id, pid);
+                    return pid;
+                }
+            }
+            return -1;
+        }
 
-        Profile(String pkg) { this.pkg = pkg; }
+        void release(String id) {
+            Integer pid = activePointers.remove(id);
+            if (pid == null) return;
+            for (int i = 0; i < freePointers.length; i++) if (freePointers[i] == 0) { freePointers[i] = pid; break; }
+        }
     }
 
     private final Object lock = new Object();
-    private final Map<String, Profile> profiles = new LinkedHashMap<>();
-    private final ScheduledExecutorService tickExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "OpalGamepadTick");
+    private final Map<String, GamepadProfile> profiles = new LinkedHashMap<>();
+    private final Map<String, Runtime> runtimes = new LinkedHashMap<>();
+    private final ScheduledExecutorService loopExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "OpalGamepadLoop");
         t.setDaemon(true);
         return t;
     });
+    private final AtomicBoolean loopRunning = new AtomicBoolean(false);
+    private final AtomicBoolean suspended = new AtomicBoolean(false);
+    private volatile boolean readerAlive;
+    private volatile int readerNodes;
+    private volatile String readerNames = "";
+    private volatile long eventCount;
+    private volatile String lastEvent = "none";
+    private final List<String> heldKeys = new ArrayList<>();
+    private GamepadInputReader reader;
     private CompositorEngine compositor;
     private PerDisplayInputRouter inputRouter;
     private Vibrator vibrator;
-    private volatile boolean running;
-    private volatile boolean readerAlive;
-    private volatile long eventCount;
-    private volatile String lastEvent = "none";
-    private Thread readerThread;
-    private Process readerProcess;
-    private long lastTickNs;
+
+    private volatile float lx, ly, rx, ry;
+    private volatile boolean lt, rt, hatUp, hatDown, hatLeft, hatRight;
+    private volatile long lastLoopNs;
+    private volatile long lastRecoilNs;
 
     public void attach(AndroidServices services, CompositorEngine compositor, PerDisplayInputRouter inputRouter) {
         this.compositor = compositor;
         this.inputRouter = inputRouter;
         if (services != null && services.context != null) {
-            this.vibrator = (Vibrator) services.context.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            this.vibrator = (Vibrator) services.context.getSystemService(Context.VIBRATOR_SERVICE);
         }
-        if (!running && !profiles.isEmpty()) start();
+        startIfNeeded();
     }
 
-    /** Pushes gyro deltas from the helper (radians) into the active camera controller. */
+    public void setInjectionSuspended(boolean value) {
+        suspended.set(value);
+        if (value) releaseAll();
+    }
+
     public void pushGyro(float dx, float dy) {
         synchronized (lock) {
-            for (Profile p : profiles.values()) {
-                p.gyroDx += dx;
-                p.gyroDy += dy;
+            for (Runtime rt : runtimes.values()) {
+                rt.gyroDx += dx;
+                rt.gyroDy += dy;
             }
         }
     }
 
-    /** payload: C,... / J,... / S,... / B,... lines as produced by the helper. */
     public synchronized void setProfile(String pkg, String payload) {
         if (pkg == null || pkg.isEmpty()) return;
-        Profile next = new Profile(pkg);
-        if (payload != null && !payload.isEmpty()) {
-            for (String line : payload.split("\\r?\\n")) {
-                String[] p = line.split(",");
-                if (p.length == 0) continue;
-                try {
-                    switch (p[0]) {
-                        case "C": {
-                            CameraCfg c = next.camera;
-                            c.mode = intAt(p, 1, 0);
-                            c.sx = floatAt(p, 2, 1f); c.sy = floatAt(p, 3, 1f);
-                            c.ads = floatAt(p, 4, .6f); c.curve = intAt(p, 5, 1);
-                            c.invertX = intAt(p, 6, 0) != 0; c.invertY = intAt(p, 7, 0) != 0;
-                            c.antiRecoil = intAt(p, 8, 0) != 0; c.recoilSpeed = floatAt(p, 9, 1f);
-                            c.gyro = intAt(p, 10, 0) != 0; c.gyroSens = floatAt(p, 11, 1f);
-                            c.adsKey = p.length > 12 ? p[12] : "TRIGGER_R2";
-                            break;
-                        }
-                        case "J": {
-                            JoyCfg j = next.joy;
-                            j.dz = floatAt(p, 1, .08f); j.odz = floatAt(p, 2, .95f);
-                            j.radius = floatAt(p, 3, .12f);
-                            j.raa = intAt(p, 4, 1) != 0; j.jiggle = intAt(p, 5, 0) != 0;
-                            j.jigglePattern = intAt(p, 6, 0) != 0; j.jiggleHuman = intAt(p, 7, 0) != 0;
-                            j.jiggleRandom = floatAt(p, 8, .35f); j.jiggleSpeed = floatAt(p, 9, 1f);
-                            j.sprint = floatAt(p, 10, .85f);
-                            break;
-                        }
-                        case "S": {
-                            SettingsCfg s = next.settings;
-                            s.hz = intAt(p, 1, 120);
-                            s.haptic = intAt(p, 2, 1) != 0;
-                            s.hapticFire = intAt(p, 3, 1) != 0; s.hapticReload = intAt(p, 4, 1) != 0;
-                            s.intensity = floatAt(p, 5, .8f);
-                            s.aimRadius = floatAt(p, 7, .12f); s.aimDz = floatAt(p, 8, .15f);
-                            break;
-                        }
-                        case "B": {
-                            if (p.length < 6) break;
-                            int id = next.buttons.size() + 1;
-                            next.buttons.add(new Button(p[1], floatAt(p, 2, .5f), floatAt(p, 3, .5f),
-                                    floatAt(p, 4, .05f), floatAt(p, 7, 0f), intAt(p, 5, 0),
-                                    intAt(p, 6, 14), intAt(p, 8, 0),
-                                    p.length > 9 ? p[9].replace(';', ',') : "", id,
-                                    intAt(p, 10, 0)));
-                            break;
-                        }
-                        default: break;
-                    }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        Profile old = profiles.put(pkg, next.buttons.isEmpty() ? null : next);
-        if (old != null) releaseProfile(old);
+        GamepadProfile parsed = GamepadProfile.parse(pkg, payload);
+        profiles.put(pkg, parsed.buttons.isEmpty() || !parsed.joystick.enabled ? null : parsed);
+        Runtime old = runtimes.put(pkg, new Runtime(parsed));
+        if (old != null) releaseRuntime(old);
+        startIfNeeded();
         if (profiles.isEmpty()) stop();
-        else if (!running) start();
-    }
-
-    private static int intAt(String[] p, int i, int fallback) {
-        return i < p.length ? Integer.parseInt(p[i].trim()) : fallback;
-    }
-
-    private static float floatAt(String[] p, int i, float fallback) {
-        return i < p.length ? Float.parseFloat(p[i].trim()) : fallback;
-    }
-
-    private void releaseProfile(Profile p) {
-        for (Button b : p.buttons) {
-            if (b.rapid != null) { b.rapid.shutdownNow(); b.rapid = null; }
-        }
-        if (p.cameraActive) inject(p, p.cameraPointer, MotionEvent.ACTION_UP, 0f, 0f);
-        if (p.jiggleActive) inject(p, p.jigglePointer, MotionEvent.ACTION_UP, 0f, 0f);
     }
 
     public String stateJson() {
         return String.format(Locale.US,
-                "{\"reader\":%s,\"events\":%d,\"last\":\"%s\"}",
-                readerAlive ? "true" : "false", eventCount, lastEvent.replace('"', '\''));
+                "{\"reader\":%s,\"nodes\":%d,\"events\":%d,\"last\":\"%s\",\"profiles\":%d,\"held\":\"%s\"}",
+                readerAlive ? "true" : "false", readerNodes, eventCount,
+                lastEvent.replace('"', '\''), profiles.size(), String.join(",", heldKeys));
     }
 
     public synchronized void stop() {
-        running = false;
         readerAlive = false;
-        if (readerProcess != null) readerProcess.destroy();
-        readerProcess = null;
-        readerThread = null;
-        for (Profile p : profiles.values()) releaseProfile(p);
+        if (reader != null) reader.stop();
+        reader = null;
+        loopRunning.set(false);
+        for (Runtime rt : runtimes.values()) releaseRuntime(rt);
+        runtimes.clear();
+        profiles.clear();
+        resetStates();
     }
 
-    private void start() {
-        if (running) return;
-        running = true;
-        readerThread = new Thread(this::readLoop, "OpalGamepadReader");
-        readerThread.setDaemon(true);
-        readerThread.start();
-        tickExecutor.scheduleAtFixedRate(this::tick, 0L, 8L, TimeUnit.MILLISECONDS);
-    }
-
-    private void readLoop() {
-        File dir = new File("/dev/input");
-        File[] files = dir.listFiles((d, name) -> name.startsWith("event"));
-        if (files == null || files.length == 0) return;
-        Arrays.sort(files);
-        List<String> cmd = new ArrayList<>();
-        cmd.add("/system/bin/cat");
-        for (File f : files) cmd.add(f.getAbsolutePath());
-        try {
-            readerProcess = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            readerAlive = true;
-            DataInputStream stream = new DataInputStream(readerProcess.getInputStream());
-            while (running) {
-                stream.readLong();
-                stream.readLong();
-                int type = Short.toUnsignedInt(stream.readShort());
-                int code = Short.toUnsignedInt(stream.readShort());
-                int value = stream.readInt();
-                eventCount++;
-                lastEvent = "type=" + type + " code=" + code + " value=" + value;
-                if (type == EV_KEY) {
-                    String key = keyName(code);
-                    if (key != null) handleKey(key, value == 1);
-                } else if (type == EV_ABS) {
-                    handleAxis(code, value);
-                }
+    private void startIfNeeded() {
+        if (loopRunning.get() || profiles.isEmpty()) return;
+        loopRunning.set(true);
+        lastLoopNs = System.nanoTime();
+        reader = new GamepadInputReader(new GamepadInputReader.Events() {
+            @Override public void onButton(String key, boolean down) { onGamepadButton(key, down); }
+            @Override public void onAxis(String axis, float value) { onGamepadAxis(axis, value); }
+            @Override public void onReaderState(boolean alive, int count, String names) {
+                readerAlive = alive; readerNodes = count; readerNames = names;
             }
-        } catch (Exception e) {
-            System.err.println("OPALDESK_GAMEPAD_READER_END " + e);
-        } finally {
-            readerAlive = false;
-            readerProcess = null;
-        }
+        });
+        reader.start();
+        loopExecutor.scheduleAtFixedRate(this::loop, 0L, 4L, TimeUnit.MILLISECONDS);
     }
 
-    private static String keyName(int code) {
-        switch (code) {
-            case 0x130: return "BUTTON_A";
-            case 0x131: return "BUTTON_B";
-            case 0x132: return "BUTTON_X";
-            case 0x133: return "BUTTON_Y";
-            case 0x136: return "BUTTON_L1";
-            case 0x137: return "BUTTON_R1";
-            case 0x13a: return "BUTTON_SELECT";
-            case 0x13b: return "BUTTON_START";
-            case 0x13d: return "BUTTON_L3";
-            case 0x13e: return "BUTTON_R3";
-            case 0x2c0: return "BUTTON_PADDLE1";
-            case 0x2c1: return "BUTTON_PADDLE2";
-            case 0x2c2: return "BUTTON_PADDLE3";
-            case 0x2c3: return "BUTTON_PADDLE4";
-            default: return null;
-        }
-    }
-
-    private static float normalizeAxis(int raw) {
-        float center = raw > 32767 ? 32768f : 0f;
-        float scale = raw > 32767 ? 32768f : 32768f;
-        return ((raw - center) / scale);
-    }
-
-    private void handleAxis(int code, int value) {
+    private void loop() {
+        long now = System.nanoTime();
+        long dtNs = now - lastLoopNs;
+        lastLoopNs = now;
+        float dt = Math.min(.05f, dtNs / 1_000_000_000f);
         synchronized (lock) {
-            for (Profile p : profiles.values()) {
-                switch (code) {
-                    case ABS_Z:
-                        handleKey("TRIGGER_L2", value > TRIGGER_THRESHOLD);
-                        break;
-                    case ABS_RZ:
-                        handleKey("TRIGGER_R2", value > TRIGGER_THRESHOLD);
-                        break;
-                    case ABS_X:
-                        p.joyLeftX = normalizeAxis(value);
-                        for (Button b : p.buttons) if (b.type == 1) joystick(p, b, p.joyLeftX, p.joyLeftY);
-                        break;
-                    case ABS_Y:
-                        p.joyLeftY = normalizeAxis(value);
-                        for (Button b : p.buttons) if (b.type == 1) joystick(p, b, p.joyLeftX, p.joyLeftY);
-                        break;
-                    case ABS_RX:
-                        p.joyRightX = normalizeAxis(value);
-                        for (Button b : p.buttons) if (b.type == 2) joystick(p, b, p.joyRightX, p.joyRightY);
-                        break;
-                    case ABS_RY:
-                        p.joyRightY = normalizeAxis(value);
-                        for (Button b : p.buttons) if (b.type == 2) joystick(p, b, p.joyRightX, p.joyRightY);
-                        break;
-                    default: break;
-                }
+            for (Map.Entry<String, GamepadProfile> e : profiles.entrySet()) {
+                if (e.getValue() == null) continue;
+                Runtime rt = runtimes.get(e.getKey());
+                if (rt != null) frame(e.getValue(), rt, dt, now);
             }
         }
     }
 
-    private void handleKey(String key, boolean down) {
-        synchronized (lock) {
-            for (Profile p : profiles.values()) {
-                if (key.equals(p.camera.adsKey)) p.adsHeld = down;
-                for (Button b : p.buttons) {
-                    if (!matches(p, b, key, down)) continue;
-                    if (down) {
-                        if (b.held) continue;
-                        b.held = true;
-                        b.downTime = System.currentTimeMillis();
-                        if (b.role == 3) vibrate(p, 28L);
-                        if (b.mode == 0) inject(p, b.pointerId, MotionEvent.ACTION_DOWN, b.x, b.y);
-                        else if (b.mode == 1) scheduleTap(p, b);
-                        else startRapid(p, b);
-                    } else {
-                        if (!b.held) continue;
-                        b.held = false;
-                        if (b.rapid != null) { b.rapid.shutdownNow(); b.rapid = null; }
-                        if (b.mode == 0) inject(p, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y);
-                    }
-                }
-            }
+    private void frame(GamepadProfile p, Runtime rt, float dt, long nowNs) {
+        if (suspended.get()) return;
+        int hz = Math.max(30, Math.min(240, p.settings.hz));
+        if (nowNs - lastRecoilNs < 1_000_000_000L / hz) return;
+        lastRecoilNs = nowNs;
+
+        boolean hasAim = hasRole(p, ROLE_AIM);
+        boolean fire = rt.firing.get() || rt.rawHeld.contains("TRIGGER_R2") || rt.rawHeld.contains("BUTTON_R2");
+        boolean ads = rt.ads.get() || rt.rawHeld.contains("TRIGGER_L2") || rt.rawHeld.contains("BUTTON_L2");
+
+        processTaps(rt, nowNs);
+        if (hasAim) {
+            releaseCamera(rt);
+            processMovement(p, rt, lx, ly, false, false);
+            processAim(rt, rx, ry, p.settings.aimDz, p.settings.aimRadius);
+        } else {
+            processMovement(p, rt, lx, ly, ads || fire || rx * rx + ry * ry > p.camera.dz * p.camera.dz, fire);
+            processCamera(p, rt, rx, ry, ads, fire);
         }
+        updateHaptics(p, fire, nowNs);
     }
 
-    private boolean matches(Profile p, Button b, String key, boolean down) {
-        if (b.combo == null || b.combo.isEmpty()) return key.equals(b.key);
-        String[] parts = b.combo.split("\\+");
-        if (parts.length != 2) return key.equals(b.key);
-        String modifier = parts[0].trim(), trigger = parts[1].trim();
-        if (!key.equals(trigger)) return false;
-        if (!down) return true;
-        for (Button other : p.buttons) if (other.held && other.key.equals(modifier)) return true;
+    private static boolean hasRole(GamepadProfile p, int role) {
+        for (GamepadProfile.Button b : p.buttons) if (b.role == role) return true;
         return false;
     }
 
-    private void scheduleTap(Profile p, Button b) {
-        tickExecutor.schedule(() -> {
-            synchronized (lock) { inject(p, b.pointerId, MotionEvent.ACTION_DOWN, b.x, b.y); }
-            tickExecutor.schedule(() -> {
-                synchronized (lock) { inject(p, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y); }
-            }, TAP_MS, TimeUnit.MILLISECONDS);
-        }, 0L, TimeUnit.MILLISECONDS);
-    }
-
-    private void startRapid(Profile p, Button b) {
-        b.rapid = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "OpalGamepadRapid");
-            t.setDaemon(true);
-            return t;
-        });
-        long period = Math.max(20L, 1000L / Math.max(4, b.rapidHz));
-        b.rapid.scheduleAtFixedRate(() -> {
-            synchronized (lock) {
-                if (b.held) {
-                    float jitter = b.jitter;
-                    float dx = 0f, dy = 0f;
-                    if (jitter > 0f) {
-                        dx = (float) (Math.random() - .5) * jitter * b.radius;
-                        dy = (float) (Math.random() - .5) * jitter * b.radius;
-                    }
-                    inject(p, b.pointerId, MotionEvent.ACTION_DOWN, b.x + dx, b.y + dy);
-                    inject(p, b.pointerId, MotionEvent.ACTION_UP, b.x + dx, b.y + dy);
-                    vibrate(p, 12L);
-                }
+    private void processMovement(GamepadProfile p, Runtime rt, float mx, float my,
+                                 boolean aimingOrCamera, boolean firing) {
+        GamepadProfile.Joystick j = p.joystick;
+        boolean jiggling = j.jiggle && firing;
+        if (jiggling) {
+            long now = System.currentTimeMillis();
+            long half = (long) (180L / Math.max(.5f, Math.min(2f, j.jiggleSpeed)));
+            if (!rt.jiggleStarted) {
+                rt.jiggleStarted = true;
+                rt.jiggleStart = now;
+                rt.lastJiggleDirection = j.jiggleRandom && Math.random() < .5 ? -1 :
+                        (rt.lastJiggleDirection == 1 ? -1 : 1);
+                float amp = rt.lastJiggleDirection * (.75f + noise(j.jiggleRandomness, .25f));
+                rt.jiggleFromX = 0f; rt.jiggleToX = amp;
+                rt.jiggleFromY = 0f; rt.jiggleToY = noise(j.jiggleRandomness, .10f);
+                rt.jiggleDuration = j.jiggleHuman ? half * (1f + noise(j.jiggleRandomness, .4f)) : half;
             }
-        }, 0L, period, TimeUnit.MILLISECONDS);
-    }
-
-    private void vibrate(Profile p, long ms) {
-        if (vibrator == null || !p.settings.haptic || !p.settings.hapticFire) return;
-        try { vibrator.vibrate(ms); } catch (RuntimeException ignored) { }
-    }
-
-    private void tick() {
-        long now = System.nanoTime();
-        if (lastTickNs == 0L) { lastTickNs = now; return; }
-        float dt = Math.min(0.05f, (now - lastTickNs) / 1_000_000_000f);
-        lastTickNs = now;
-        synchronized (lock) {
-            for (Profile p : profiles.values()) updateContinuous(p, dt);
-        }
-    }
-
-    private void updateContinuous(Profile p, float dt) {
-        float rx = deadzoned(p.joyRightX, p.joy.dz, p.joy.odz);
-        float ry = deadzoned(p.joyRightY, p.joy.dz, p.joy.odz);
-        float lx = deadzoned(p.joyLeftX, p.joy.dz, p.joy.odz);
-        float ly = deadzoned(p.joyLeftY, p.joy.dz, p.joy.odz);
-        boolean firing = false;
-        boolean reloading = false;
-        for (Button b : p.buttons) {
-            if (!b.held) continue;
-            if (b.role == 2) firing = true;
-            if (b.role == 1) reloading = true;
-            if (b.role == 5) { p.camera.antiRecoil = !p.camera.antiRecoil; b.held = false; }
-            if (b.role == 6) { p.joy.jiggle = !p.joy.jiggle; b.held = false; }
-        }
-        if (reloading) vibrate(p, 24L);
-        float sens = p.adsHeld ? p.camera.ads : 1f;
-        float dx = curve(rx * p.camera.sx * sens * p.camera.gyroSens, p.camera.curve);
-        float dy = curve(ry * p.camera.sy * sens * p.camera.gyroSens, p.camera.curve);
-        if (p.camera.invertX) dx = -dx;
-        if (p.camera.invertY) dy = -dy;
-        dx += p.gyroDx * p.camera.gyroSens;
-        dy += p.gyroDy * p.camera.gyroSens;
-        p.gyroDx = 0f; p.gyroDy = 0f;
-        if (p.camera.antiRecoil && firing) dy += 0.35f * p.camera.recoilSpeed * dt;
-        boolean hasCameraStick = false;
-        for (Button b : p.buttons) if (b.type == 2) hasCameraStick = true;
-        if (!hasCameraStick && p.camera.mode == 1) {
-            if (dx * dx + dy * dy > 0.002f) {
-                if (!p.cameraActive) {
-                    p.cameraActive = true;
-                    p.cameraDownTime = System.currentTimeMillis();
-                    inject(p, p.cameraPointer, MotionEvent.ACTION_DOWN, 0.5f, 0.5f);
-                }
-                inject(p, p.cameraPointer, MotionEvent.ACTION_MOVE,
-                        0.5f + dx * p.settings.aimRadius, 0.5f + dy * p.settings.aimRadius);
-            } else if (p.cameraActive) {
-                p.cameraActive = false;
-                inject(p, p.cameraPointer, MotionEvent.ACTION_UP, 0.5f, 0.5f);
+            if (now - rt.jiggleStart >= rt.jiggleDuration) {
+                rt.jiggleStart = now;
+                rt.jiggleFromX = rt.jiggleToX; rt.jiggleFromY = rt.jiggleToY;
+                rt.lastJiggleDirection = j.jiggleRandom && Math.random() < .25
+                        ? rt.lastJiggleDirection : -rt.lastJiggleDirection;
+                rt.jiggleToX = rt.lastJiggleDirection * (.75f + noise(j.jiggleRandomness, .25f));
+                rt.jiggleToY = noise(j.jiggleRandomness, .10f);
+                rt.jiggleDuration = j.jiggleHuman ? half * (1f + noise(j.jiggleRandomness, .4f)) : half;
             }
-        } else if (dx * dx + dy * dy > 0.0001f) {
-            if (!p.cameraActive) {
-                p.cameraActive = true;
-                p.cameraDownTime = System.currentTimeMillis();
-                inject(p, p.cameraPointer, MotionEvent.ACTION_DOWN, 0.5f, 0.5f);
+            float progress = Math.min(1f, (now - rt.jiggleStart) / Math.max(1f, rt.jiggleDuration));
+            float smooth = .5f * (1f - (float) Math.cos(progress * Math.PI));
+            if (Math.sqrt(mx * mx + my * my) <= j.dz) {
+                mx = rt.jiggleFromX + (rt.jiggleToX - rt.jiggleFromX) * smooth;
+                my = rt.jiggleFromY + (rt.jiggleToY - rt.jiggleFromY) * smooth;
             }
-            inject(p, p.cameraPointer, MotionEvent.ACTION_MOVE,
-                    0.5f + dx * p.settings.aimRadius, 0.5f + dy * p.settings.aimRadius);
-        } else if (p.cameraActive && !p.camera.gyro) {
-            p.cameraActive = false;
-            inject(p, p.cameraPointer, MotionEvent.ACTION_UP, 0.5f, 0.5f);
+        } else if (rt.jiggleStarted) {
+            rt.jiggleStarted = false;
         }
-        if (p.joy.raa && (firing || p.adsHeld)) {
-            float micro = (float) (Math.sin(System.nanoTime() / 40_000_000.0) * p.joy.radius * 0.035f);
-            inject(p, p.jigglePointer, MotionEvent.ACTION_MOVE, 0.5f + micro, 0.5f);
-        }
-        if (p.joy.jiggle && firing) {
-            float phase = (float) (System.nanoTime() / 1_000_000_000.0 * p.joy.jiggleSpeed);
-            float amount = p.joy.radius * (0.5f + p.joy.jiggleRandom * 0.5f);
-            float x = 0.5f + (float) Math.sin(phase) * amount;
-            if (p.joy.jigglePattern) x += (float) (Math.random() - .5) * 0.01f;
-            if (!p.jiggleActive) {
-                p.jiggleActive = true;
-                p.jiggleDownTime = System.currentTimeMillis();
-                inject(p, p.jigglePointer, MotionEvent.ACTION_DOWN, x, 0.5f);
-            } else inject(p, p.jigglePointer, MotionEvent.ACTION_MOVE, x, 0.5f);
-        } else if (p.jiggleActive) {
-            p.jiggleActive = false;
-            inject(p, p.jigglePointer, MotionEvent.ACTION_UP, 0.5f, 0.5f);
+
+        float mag = (float) Math.sqrt(mx * mx + my * my);
+        float cx = j.cx, cy = j.cy;
+        float radius = j.radius;
+        if (mag > j.dz) {
+            float norm = (mag - j.dz) / Math.max(.01f, j.odz - j.dz);
+            float sprint = mag >= j.sprint ? 1.25f : 1f;
+            float dist = norm * radius * sprint;
+            float x = cx + mx / mag * dist;
+            float y = cy + my / mag * dist;
+            if (!rt.joystickActive) {
+                rt.joystickActive = true;
+                rt.joystickDown = System.currentTimeMillis();
+                inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_DOWN, cx, cy, rt.joystickDown);
+            }
+            inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_MOVE, x, y, rt.joystickDown);
+        } else if (j.raa && aimingOrCamera) {
+            rt.ditherPhase += .4f;
+            float x = cx + (float) Math.sin(rt.ditherPhase) * radius * .035f;
+            if (!rt.joystickActive) {
+                rt.joystickActive = true;
+                rt.joystickDown = System.currentTimeMillis();
+                inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_DOWN, cx, cy, rt.joystickDown);
+            }
+            inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_MOVE, x, cy, rt.joystickDown);
+        } else if (rt.joystickActive) {
+            rt.joystickActive = false;
+            inject(p.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_UP, cx, cy, rt.joystickDown);
         }
     }
 
-    private static float deadzoned(float v, float dz, float odz) {
-        float a = Math.abs(v);
-        if (a <= dz) return 0f;
-        if (a >= odz) return Math.signum(v);
-        return (v - Math.signum(v) * dz) / (odz - dz);
+    private static float noise(float randomness, float fraction) {
+        if (randomness <= 0f) return 0f;
+        return (float) (Math.random() * 2 - 1) * fraction * randomness;
     }
 
-    private static float curve(float v, int mode) {
-        float a = Math.abs(v);
+    private void processCamera(GamepadProfile p, Runtime rt, float rx, float ry,
+                               boolean ads, boolean fire) {
+        GamepadProfile.Camera c = p.camera;
+        if (!c.enabled) { releaseCamera(rt); return; }
+        if (c.mode == 1) {
+            float mag = (float) Math.sqrt(rx * rx + ry * ry);
+            if (mag <= c.dz) { releaseCamera(rt); return; }
+            float norm = (mag - c.dz) / Math.max(.01f, c.odz - c.dz);
+            float cx = (c.x1 + c.x2) / 2f, cy = (c.y1 + c.y2) / 2f;
+            float radius = c.joystickRadius;
+            float dx = c.invertX ? -rx / mag : rx / mag;
+            float dy = c.invertY ? -ry / mag : ry / mag;
+            if (!rt.cameraActive) {
+                rt.cameraActive = true; rt.cameraPointer = POINTER_CAM_A;
+                rt.cameraDown = System.currentTimeMillis();
+                inject(p.pkg, rt.cameraPointer, MotionEvent.ACTION_DOWN, cx, cy, rt.cameraDown);
+            }
+            inject(p.pkg, rt.cameraPointer, MotionEvent.ACTION_MOVE,
+                    cx + dx * norm * radius, cy + dy * norm * radius, rt.cameraDown);
+            return;
+        }
+        float mag = (float) Math.sqrt(rx * rx + ry * ry);
+        boolean recoil = c.anti && fire && (!c.antiAdsOnly || ads);
+        boolean gyroActive = rt.gyroDx != 0f || rt.gyroDy != 0f;
+        if (mag <= c.dz && !recoil && !gyroActive) {
+            rt.smoothDx = 0f; rt.smoothDy = 0f;
+            releaseCamera(rt);
+            return;
+        }
+        float step = c.maxStep;
+        float adsFactor = c.adsOn && ads ? c.ads : 1f;
+        float targetDx = rt.gyroDx * adsFactor;
+        float targetDy = (recoil ? c.antiSpeed * step * .012f : 0f) + rt.gyroDy * adsFactor;
+        rt.gyroDx = 0f; rt.gyroDy = 0f;
+        if (mag > c.dz) {
+            float norm = (mag - c.dz) / Math.max(.01f, c.odz - c.dz);
+            float dx = c.invertX ? -rx / mag : rx / mag;
+            float dy = c.invertY ? -ry / mag : ry / mag;
+            float curveX = curve(norm, c.curve, c.flickThreshold, c.flickBoost, adsFactor > 1f ? 1.2f : c.flickBoost, false);
+            float curveY = curve(norm, c.curve, c.flickThreshold, c.flickBoost, c.flickBoost, true);
+            targetDx += dx * curveX * c.sx * adsFactor * step;
+            targetDy += dy * curveY * c.sy * adsFactor * step;
+        }
+        float alpha = 1f - Math.max(0f, Math.min(.8f, c.smoothing));
+        rt.smoothDx = alpha * targetDx + (1f - alpha) * rt.smoothDx;
+        rt.smoothDy = alpha * targetDy + (1f - alpha) * rt.smoothDy;
+        float cx = (c.x1 + c.x2) / 2f, cy = (c.y1 + c.y2) / 2f;
+        if (!rt.cameraActive) {
+            rt.cameraActive = true; rt.cameraPointer = POINTER_CAM_A;
+            rt.cameraX = cx; rt.cameraY = cy; rt.cameraDown = System.currentTimeMillis();
+            inject(p.pkg, rt.cameraPointer, MotionEvent.ACTION_DOWN, cx, cy, rt.cameraDown);
+        }
+        rt.cameraX += rt.smoothDx;
+        rt.cameraY += rt.smoothDy;
+        float marginX = (c.x2 - c.x1) * .15f, marginY = (c.y2 - c.y1) * .15f;
+        boolean edge = rt.cameraX <= c.x1 + marginX || rt.cameraX >= c.x2 - marginX ||
+                rt.cameraY <= c.y1 + marginY || rt.cameraY >= c.y2 - marginY;
+        if (edge) {
+            int next = rt.cameraPointer == POINTER_CAM_A ? POINTER_CAM_B : POINTER_CAM_A;
+            inject(p.pkg, next, MotionEvent.ACTION_DOWN, cx, cy, System.currentTimeMillis());
+            inject(p.pkg, rt.cameraPointer, MotionEvent.ACTION_UP, rt.cameraX, rt.cameraY, rt.cameraDown);
+            rt.cameraPointer = next;
+            rt.cameraX = cx; rt.cameraY = cy; rt.cameraDown = System.currentTimeMillis();
+        } else {
+            inject(p.pkg, rt.cameraPointer, MotionEvent.ACTION_MOVE, rt.cameraX, rt.cameraY, rt.cameraDown);
+        }
+    }
+
+    private static float curve(float mag, int mode, float threshold, float boost, float effectiveBoost, boolean vertical) {
         switch (mode) {
-            case 0: return v;
-            case 1: return (float) Math.pow(a, 1.6) * Math.signum(v);
-            case 2: return (float) (a * a * (3 - 2 * a)) * Math.signum(v);
-            case 3: return a > .8f ? v * 2.2f : (float) Math.pow(a, 1.25) * Math.signum(v);
-            default: return v;
+            case 0: return mag;
+            case 1: return (float) Math.pow(mag, 1.25);
+            case 2: return .30f * mag + .70f * (float) Math.pow(mag, 2.2);
+            case 3:
+                if (mag <= threshold) {
+                    float scale = mag / threshold;
+                    return (.25f * scale + .75f * (float) Math.pow(scale, 2.2)) * .85f;
+                }
+                float t = (mag - threshold) / Math.max(.01f, 1f - threshold);
+                if (vertical) return .85f + t * .15f;
+                return .85f + t * (effectiveBoost - .85f);
+            default: return mag;
         }
     }
 
-    private void joystick(Profile p, Button b, float ax, float ay) {
-        float dz = p.joy.dz;
-        float magnitude = (float) Math.sqrt(ax * ax + ay * ay);
-        if (magnitude > dz) {
-            if (!b.joystickActive) {
-                b.joystickActive = true;
-                b.downTime = System.currentTimeMillis();
-                inject(p, b.pointerId, MotionEvent.ACTION_DOWN, b.x, b.y);
+    private void releaseCamera(Runtime rt) {
+        if (!rt.cameraActive) return;
+        inject(rt.profile.pkg, rt.cameraPointer, MotionEvent.ACTION_UP, rt.cameraX, rt.cameraY, rt.cameraDown);
+        rt.cameraActive = false;
+        rt.smoothDx = 0f; rt.smoothDy = 0f;
+    }
+
+    private void processAim(Runtime rt, float ax, float ay, float dz, float radius) {
+        if (rt.aimStack.isEmpty()) return;
+        GamepadProfile.Button entry = rt.aimStack.get(rt.aimStack.size() - 1);
+        float mag = (float) Math.sqrt(ax * ax + ay * ay);
+        float x = entry.x, y = entry.y;
+        if (mag >= dz) {
+            float norm = (mag - dz) / Math.max(.01f, 1f - dz);
+            x += ax / mag * norm * radius;
+            y += ay / mag * norm * radius;
+        }
+        inject(rt.profile.pkg, entry.pointerId, MotionEvent.ACTION_MOVE, x, y, entry.downTime);
+    }
+
+    private void updateHaptics(GamepadProfile p, boolean firing, long nowNs) {
+        if (!p.settings.haptic || !p.settings.hapticFire || !firing || vibrator == null) return;
+        if (nowNs - lastRecoilNs < 110_000_000L) return;
+        try { vibrator.vibrate(18L); } catch (RuntimeException ignored) { }
+    }
+
+    private void onGamepadButton(String key, boolean down) {
+        eventCount++;
+        lastEvent = key + (down ? " down" : " up");
+        if (down && !heldKeys.contains(key)) heldKeys.add(key);
+        if (!down) heldKeys.remove(key);
+        synchronized (lock) {
+            for (Map.Entry<String, GamepadProfile> e : profiles.entrySet()) {
+                if (e.getValue() == null) continue;
+                Runtime rt = runtimes.get(e.getKey());
+                if (rt == null) continue;
+                if (down && !rt.rawHeld.add(key)) continue;
+                if (!down && !rt.rawHeld.remove(key)) continue;
+                handleButton(e.getValue(), rt, key, down);
             }
-            inject(p, b.pointerId, MotionEvent.ACTION_MOVE,
-                    b.x + ax * b.radius, b.y + ay * b.radius);
-        } else if (b.joystickActive) {
-            b.joystickActive = false;
-            inject(p, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y);
         }
     }
 
-    private void inject(Profile p, int pointerId, int action, float nx, float ny) {
-        if (compositor == null || inputRouter == null) return;
-        WindowSession ws = compositor.findWindowByPackage(p.pkg);
+    private void handleButton(GamepadProfile p, Runtime rt, String key, boolean down) {
+        String combo = findCombo(p, key, rt.rawHeld);
+        String effective = combo != null ? combo : key;
+        for (GamepadProfile.Button b : p.buttons) {
+            if (!canonical(b.key).equals(canonical(effective))) continue;
+            switch (b.role) {
+                case 5: if (down) p.camera.anti = !p.camera.anti; continue;
+                case 6: if (down) p.joystick.jiggle = !p.joystick.jiggle; continue;
+                case 7: continue;
+                default: break;
+            }
+            if (b.role == 4) {
+                if (down) {
+                    int pid = rt.alloc(b.id);
+                    if (pid < 0) continue;
+                    b.pointerId = pid; b.downTime = System.currentTimeMillis();
+                    rt.aimStack.add(b);
+                    inject(p.pkg, pid, MotionEvent.ACTION_DOWN, b.x, b.y, b.downTime);
+                } else {
+                    rt.aimStack.remove(b);
+                    rt.release(b.id);
+                    inject(p.pkg, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y, b.downTime);
+                }
+                continue;
+            }
+            if (b.role == 2) rt.firing.set(down);
+            if (b.role == 3) rt.ads.set(down);
+            if (down) pressButton(p, rt, b);
+            else liftButton(p, rt, b);
+        }
+    }
+
+    private static String canonical(String key) {
+        if (key == null) return "";
+        String[] parts = key.toUpperCase(Locale.US).split("\\+");
+        List<String> out = new ArrayList<>();
+        for (String part : parts) if (!part.trim().isEmpty()) out.add(part.trim());
+        return String.join("+", out);
+    }
+
+    private static String findCombo(GamepadProfile p, String trigger, java.util.Set<String> held) {
+        for (GamepadProfile.Button b : p.buttons) {
+            String key = canonical(b.key);
+            if (!key.contains("+")) continue;
+            String[] parts = key.split("\\+");
+            if (parts.length != 2 || !parts[1].equals(canonical(trigger))) continue;
+            if (held.contains(parts[0])) return key;
+        }
+        return null;
+    }
+
+    private void pressButton(GamepadProfile p, Runtime rt, GamepadProfile.Button b) {
+        if (b.held) return;
+        b.held = true;
+        b.downTime = System.currentTimeMillis();
+        int pid = rt.alloc(b.id);
+        if (pid < 0) return;
+        b.pointerId = pid;
+        if (b.mode == 2) {
+            final int pointer = pid;
+            long period = Math.max(20L, 1000L / Math.max(4, Math.min(30, b.rate)));
+            java.util.concurrent.ScheduledFuture<?> job = loopExecutor.scheduleAtFixedRate(() -> {
+                synchronized (lock) {
+                    if (!b.held) return;
+                    float dx = (float) (Math.random() * 2 - 1) * 2.5f + noise(b.jitter, b.radius);
+                    float dy = (float) (Math.random() * 2 - 1) * 2.5f + noise(b.jitter, b.radius);
+                    inject(p.pkg, pointer, MotionEvent.ACTION_DOWN, b.x + dx, b.y + dy, System.currentTimeMillis());
+                    inject(p.pkg, pointer, MotionEvent.ACTION_UP, b.x + dx, b.y + dy, System.currentTimeMillis());
+                }
+            }, 0L, period, TimeUnit.MILLISECONDS);
+            rt.rapidJobs.put(b.id, b);
+        } else if (b.mode == 1) {
+            inject(p.pkg, pid, MotionEvent.ACTION_DOWN, b.x, b.y, b.downTime);
+            for (int i = 0; i < rt.taps.length; i++) {
+                if (rt.taps[i] == null) {
+                    long now = System.nanoTime();
+                    long duration = TAP_MIN_MS + (long) (Math.random() * TAP_RANGE_MS);
+                    rt.taps[i] = b;
+                    rt.tapX[i] = b.x + (float) (Math.random() * 2 - 1) * 2.5f;
+                    rt.tapY[i] = b.y + (float) (Math.random() * 2 - 1) * 2.5f;
+                    rt.tapMove[i] = now + duration * 500_000L;
+                    rt.tapRelease[i] = now + duration * 1_000_000L;
+                    break;
+                }
+            }
+        } else {
+            inject(p.pkg, pid, MotionEvent.ACTION_DOWN, b.x, b.y, b.downTime);
+        }
+    }
+
+    private void liftButton(GamepadProfile p, Runtime rt, GamepadProfile.Button b) {
+        if (!b.held) return;
+        b.held = false;
+        if (b.mode == 2) rt.rapidJobs.remove(b.id);
+        if (b.mode == 1) return;
+        inject(p.pkg, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y, System.currentTimeMillis());
+        rt.release(b.id);
+    }
+
+    private void processTaps(Runtime rt, long nowNs) {
+        for (int i = 0; i < rt.taps.length; i++) {
+            GamepadProfile.Button b = rt.taps[i];
+            if (b == null) continue;
+            if (nowNs >= rt.tapRelease[i]) {
+                inject(rt.profile.pkg, b.pointerId, MotionEvent.ACTION_UP, rt.tapX[i], rt.tapY[i], b.downTime);
+                rt.taps[i] = null;
+                rt.release(b.id);
+            } else if (nowNs >= rt.tapMove[i]) {
+                inject(rt.profile.pkg, b.pointerId, MotionEvent.ACTION_MOVE, rt.tapX[i], rt.tapY[i], b.downTime);
+                rt.tapMove[i] = Long.MAX_VALUE;
+            }
+        }
+    }
+
+    private void onGamepadAxis(String axis, float value) {
+        eventCount++;
+        lastEvent = axis + "=" + String.format(Locale.US, "%.2f", value);
+        synchronized (lock) {
+            switch (axis) {
+                case "LEFT_X": lx = value; break;
+                case "LEFT_Y": ly = value; break;
+                case "RIGHT_X": rx = value; break;
+                case "RIGHT_Y": ry = value; break;
+                case "TRIGGER_L2": lt = value > .30f; break;
+                case "TRIGGER_R2": rt = value > .30f; break;
+                case "HAT_X": hatLeft = value < -.5f; hatRight = value > .5f; break;
+                case "HAT_Y": hatUp = value < -.5f; hatDown = value > .5f; break;
+                default: break;
+            }
+            for (Runtime r : runtimes.values()) {
+                if (lt) r.rawHeld.add("BUTTON_L2"); else r.rawHeld.remove("BUTTON_L2");
+                if (rt) r.rawHeld.add("BUTTON_R2"); else r.rawHeld.remove("BUTTON_R2");
+                if (hatUp) r.rawHeld.add("DPAD_UP"); else r.rawHeld.remove("DPAD_UP");
+                if (hatDown) r.rawHeld.add("DPAD_DOWN"); else r.rawHeld.remove("DPAD_DOWN");
+                if (hatLeft) r.rawHeld.add("DPAD_LEFT"); else r.rawHeld.remove("DPAD_LEFT");
+                if (hatRight) r.rawHeld.add("DPAD_RIGHT"); else r.rawHeld.remove("DPAD_RIGHT");
+            }
+        }
+    }
+
+    private void inject(String pkg, int pointerId, int action, float nx, float ny, long down) {
+        if (suspended.get() || compositor == null || inputRouter == null) return;
+        WindowSession ws = compositor.findWindowByPackage(pkg);
         if (ws == null) return;
-        float x = nx * ws.contentWidth;
-        float y = ny * ws.contentHeight;
-        long now = System.currentTimeMillis();
-        long down = action == MotionEvent.ACTION_DOWN ? now :
-                (pointerId == p.cameraPointer ? p.cameraDownTime :
-                    pointerId == p.jigglePointer ? p.jiggleDownTime : now);
+        float x = Math.max(0f, Math.min(1f, nx)) * ws.contentWidth;
+        float y = Math.max(0f, Math.min(1f, ny)) * ws.contentHeight;
         float pressure = action == MotionEvent.ACTION_UP ? 0f : 1f;
-        inputRouter.injectWindowMotion(ws, action, down, now, InputDevice.SOURCE_TOUCHSCREEN,
-                0, 0, 0f, 0f,
+        inputRouter.injectWindowMotion(ws, action, down, System.currentTimeMillis(),
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0f, 0f,
                 new int[]{pointerId}, new int[]{MotionEvent.TOOL_TYPE_FINGER},
                 new float[]{x}, new float[]{y}, new float[]{pressure}, 0,
                 new float[]{24f}, new float[]{20f});
+    }
+
+    private void releaseAll() {
+        synchronized (lock) {
+            for (Runtime rt : runtimes.values()) releaseRuntime(rt);
+            resetStates();
+        }
+    }
+
+    private void releaseRuntime(Runtime rt) {
+        releaseCamera(rt);
+        if (rt.joystickActive) {
+            inject(rt.profile.pkg, POINTER_JOYSTICK, MotionEvent.ACTION_UP,
+                    rt.profile.joystick.cx, rt.profile.joystick.cy, rt.joystickDown);
+            rt.joystickActive = false;
+        }
+        for (GamepadProfile.Button b : rt.profile.buttons) {
+            if (b.held) inject(rt.profile.pkg, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y, b.downTime);
+            b.held = false;
+            rt.release(b.id);
+        }
+        for (GamepadProfile.Button b : rt.taps) if (b != null) rt.release(b.id);
+        java.util.Arrays.fill(rt.taps, null);
+        rt.rapidJobs.clear();
+        rt.aimStack.clear();
+        rt.firing.set(false); rt.ads.set(false);
+        rt.rawHeld.clear();
+    }
+
+    private void resetStates() {
+        lx = 0f; ly = 0f; rx = 0f; ry = 0f;
+        lt = false; rt = false; hatUp = false; hatDown = false; hatLeft = false; hatRight = false;
+        heldKeys.clear();
     }
 }

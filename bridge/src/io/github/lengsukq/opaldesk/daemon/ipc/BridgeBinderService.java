@@ -1274,6 +1274,12 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_GAMEPAD_SUSPENDED: {
+                boolean suspended = data != null && data.dataAvail() >= 4 && data.readInt() != 0;
+                io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.setInjectionSuspended(suspended);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_GET_GAMEPAD_STATE: {
                 if (reply != null) reply.writeString(
                     io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.stateJson());

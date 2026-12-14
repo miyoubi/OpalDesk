@@ -2,6 +2,16 @@ package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 
+internal fun BridgeClient.setGamepadSuspendedAsync(suspended: Boolean) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        runCatching {
+            transact(svc, BridgeProtocol.Tx.SET_GAMEPAD_SUSPENDED, false,
+                { it.writeInt(if (suspended) 1 else 0) }) { it.readInt() != 0 }
+        }
+    }
+}
+
 internal fun BridgeClient.fetchGamepadState(): String = getService()?.let { svc ->
     runCatching {
         transact(svc, BridgeProtocol.Tx.GET_GAMEPAD_STATE, false, { }) { it.readString().orEmpty() }
