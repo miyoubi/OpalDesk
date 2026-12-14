@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,6 +32,7 @@ import io.github.lengsukq.opaldesk.gamepad.CameraMode
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonConfig
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonMode
 import io.github.lengsukq.opaldesk.gamepad.GamepadButtonRole
+import io.github.lengsukq.opaldesk.gamepad.GamepadButtonType
 import io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository
 import java.util.UUID
 
@@ -64,7 +67,7 @@ internal fun GamepadMappingEditor(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { area = it.size }
-                .pointerInput(packageName) {
+                .pointerInput(packageName, "tap") {
                     detectTapGestures { pos ->
                         val w = area.width.coerceAtLeast(1)
                         val h = area.height.coerceAtLeast(1)
@@ -76,7 +79,7 @@ internal fun GamepadMappingEditor(
                         selectedId = hit?.id
                     }
                 }
-                .pointerInput(packageName) {
+                .pointerInput(packageName, "drag") {
                     detectDragGestures { change, drag ->
                         val w = area.width.coerceAtLeast(1)
                         val h = area.height.coerceAtLeast(1)
@@ -127,7 +130,11 @@ internal fun GamepadMappingEditor(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OpalText("Gamepad mapping", fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OpalText("Gamepad mapping", fontSize = 14.sp)
+                    OpalButton("Close", onDismiss, compact = true, filled = false)
+                }
                 OpalText(profile.label, fontSize = 11.sp, color = OpalPalette.TextSecondary)
                 OpalText("Buttons: ${profile.buttons.size}", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                 OpalButton("Add button", {
@@ -140,6 +147,26 @@ internal fun GamepadMappingEditor(
                     }
                     selectedId = id
                 }, compact = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OpalButton("Add movement stick", {
+                        val id = "move_${UUID.randomUUID()}"
+                        GamepadMappingRepository.update(ctx, packageName) { p ->
+                            p.buttons.add(GamepadButtonConfig(id, "Movement stick", "LEFT_STICK",
+                                0.22f, 0.72f, radius = 0.10f, type = GamepadButtonType.MOVEMENT_JOYSTICK))
+                            p
+                        }
+                        selectedId = id
+                    }, compact = true, filled = false)
+                    OpalButton("Add camera stick", {
+                        val id = "cam_${UUID.randomUUID()}"
+                        GamepadMappingRepository.update(ctx, packageName) { p ->
+                            p.buttons.add(GamepadButtonConfig(id, "Camera stick", "RIGHT_STICK",
+                                0.74f, 0.70f, radius = 0.12f, type = GamepadButtonType.CAMERA_JOYSTICK))
+                            p
+                        }
+                        selectedId = id
+                    }, compact = true, filled = false)
+                }
                 if (selected != null) {
                     OpalButton("Delete selected", {
                         GamepadMappingRepository.update(ctx, packageName) { p ->
@@ -148,6 +175,11 @@ internal fun GamepadMappingEditor(
                         }
                         selectedId = null
                     }, compact = true, filled = false)
+                    OpalText("Type", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    OpalSegmentedRow(options = listOf("Button", "Movement", "Camera"),
+                        selectedIndex = selected.type.ordinal,
+                        onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
+                            p.buttons.firstOrNull { it.id == selected.id }?.type = GamepadButtonType.entries[idx]; p } })
                     OpalText("Button", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     OpalSegmentedRow(
                         options = GAMEPAD_KEYS,
@@ -159,7 +191,7 @@ internal fun GamepadMappingEditor(
                     OpalSegmentedRow(options = MODES, selectedIndex = selected.mode.ordinal,
                         onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.mode = GamepadButtonMode.entries[idx]; p } })
-                    OpalText("Role", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    OpalText("Role (fire, ADS, aim, engine actions)", fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     OpalSegmentedRow(options = ROLE_LABELS, selectedIndex = selected.role.ordinal,
                         onSelect = { idx -> GamepadMappingRepository.update(ctx, packageName) { p ->
                             p.buttons.firstOrNull { it.id == selected.id }?.role = GamepadButtonRole.entries[idx]; p } })

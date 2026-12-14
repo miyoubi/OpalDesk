@@ -58,9 +58,11 @@ public enum GamepadMappingEngine {
         final float x, y, radius, jitter;
         final int mode, rapidHz, role;
         final String combo;
+        final int type;
+        boolean joystickActive;
 
         Button(String key, float x, float y, float radius, float jitter, int mode, int rapidHz,
-               int role, String combo, int pointerId) {
+               int role, String combo, int pointerId, int type) {
             this.key = key;
             this.x = x;
             this.y = y;
@@ -71,6 +73,7 @@ public enum GamepadMappingEngine {
             this.role = role;
             this.combo = combo;
             this.pointerId = pointerId;
+            this.type = type;
         }
 
         int pointerId;
@@ -107,6 +110,9 @@ public enum GamepadMappingEngine {
     private PerDisplayInputRouter inputRouter;
     private Vibrator vibrator;
     private volatile boolean running;
+    private volatile boolean readerAlive;
+    private volatile long eventCount;
+    private volatile String lastEvent = "none";
     private Thread readerThread;
     private Process readerProcess;
     private long lastTickNs;
@@ -176,7 +182,8 @@ public enum GamepadMappingEngine {
                             next.buttons.add(new Button(p[1], floatAt(p, 2, .5f), floatAt(p, 3, .5f),
                                     floatAt(p, 4, .05f), floatAt(p, 7, 0f), intAt(p, 5, 0),
                                     intAt(p, 6, 14), intAt(p, 8, 0),
-                                    p.length > 9 ? p[9].replace(';', ',') : "", id));
+                                    p.length > 9 ? p[9].replace(';', ',') : "", id,
+                                    intAt(p, 10, 0)));
                             break;
                         }
                         default: break;
@@ -207,8 +214,15 @@ public enum GamepadMappingEngine {
         if (p.jiggleActive) inject(p, p.jigglePointer, MotionEvent.ACTION_UP, 0f, 0f);
     }
 
+    public String stateJson() {
+        return String.format(Locale.US,
+                "{\"reader\":%s,\"events\":%d,\"last\":\"%s\"}",
+                readerAlive ? "true" : "false", eventCount, lastEvent.replace('"', '\''));
+    }
+
     public synchronized void stop() {
         running = false;
+        readerAlive = false;
         if (readerProcess != null) readerProcess.destroy();
         readerProcess = null;
         readerThread = null;
@@ -234,6 +248,7 @@ public enum GamepadMappingEngine {
         for (File f : files) cmd.add(f.getAbsolutePath());
         try {
             readerProcess = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            readerAlive = true;
             DataInputStream stream = new DataInputStream(readerProcess.getInputStream());
             while (running) {
                 stream.readLong();
@@ -241,6 +256,8 @@ public enum GamepadMappingEngine {
                 int type = Short.toUnsignedInt(stream.readShort());
                 int code = Short.toUnsignedInt(stream.readShort());
                 int value = stream.readInt();
+                eventCount++;
+                lastEvent = "type=" + type + " code=" + code + " value=" + value;
                 if (type == EV_KEY) {
                     String key = keyName(code);
                     if (key != null) handleKey(key, value == 1);
@@ -251,6 +268,7 @@ public enum GamepadMappingEngine {
         } catch (Exception e) {
             System.err.println("OPALDESK_GAMEPAD_READER_END " + e);
         } finally {
+            readerAlive = false;
             readerProcess = null;
         }
     }
@@ -293,15 +311,19 @@ public enum GamepadMappingEngine {
                         break;
                     case ABS_X:
                         p.joyLeftX = normalizeAxis(value);
+                        for (Button b : p.buttons) if (b.type == 1) joystick(p, b, p.joyLeftX, p.joyLeftY);
                         break;
                     case ABS_Y:
                         p.joyLeftY = normalizeAxis(value);
+                        for (Button b : p.buttons) if (b.type == 1) joystick(p, b, p.joyLeftX, p.joyLeftY);
                         break;
                     case ABS_RX:
                         p.joyRightX = normalizeAxis(value);
+                        for (Button b : p.buttons) if (b.type == 2) joystick(p, b, p.joyRightX, p.joyRightY);
                         break;
                     case ABS_RY:
                         p.joyRightY = normalizeAxis(value);
+                        for (Button b : p.buttons) if (b.type == 2) joystick(p, b, p.joyRightX, p.joyRightY);
                         break;
                     default: break;
                 }
@@ -417,7 +439,9 @@ public enum GamepadMappingEngine {
         dy += p.gyroDy * p.camera.gyroSens;
         p.gyroDx = 0f; p.gyroDy = 0f;
         if (p.camera.antiRecoil && firing) dy += 0.35f * p.camera.recoilSpeed * dt;
-        if (p.camera.mode == 1) {
+        boolean hasCameraStick = false;
+        for (Button b : p.buttons) if (b.type == 2) hasCameraStick = true;
+        if (!hasCameraStick && p.camera.mode == 1) {
             if (dx * dx + dy * dy > 0.002f) {
                 if (!p.cameraActive) {
                     p.cameraActive = true;
@@ -477,6 +501,23 @@ public enum GamepadMappingEngine {
             case 2: return (float) (a * a * (3 - 2 * a)) * Math.signum(v);
             case 3: return a > .8f ? v * 2.2f : (float) Math.pow(a, 1.25) * Math.signum(v);
             default: return v;
+        }
+    }
+
+    private void joystick(Profile p, Button b, float ax, float ay) {
+        float dz = p.joy.dz;
+        float magnitude = (float) Math.sqrt(ax * ax + ay * ay);
+        if (magnitude > dz) {
+            if (!b.joystickActive) {
+                b.joystickActive = true;
+                b.downTime = System.currentTimeMillis();
+                inject(p, b.pointerId, MotionEvent.ACTION_DOWN, b.x, b.y);
+            }
+            inject(p, b.pointerId, MotionEvent.ACTION_MOVE,
+                    b.x + ax * b.radius, b.y + ay * b.radius);
+        } else if (b.joystickActive) {
+            b.joystickActive = false;
+            inject(p, b.pointerId, MotionEvent.ACTION_UP, b.x, b.y);
         }
     }
 

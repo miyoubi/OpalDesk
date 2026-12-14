@@ -13,6 +13,7 @@ import org.json.JSONObject
 
 enum class GamepadButtonMode { HOLD, TAP, RAPID_FIRE }
 enum class GamepadButtonRole { NORMAL, FIRE, RELOAD, ADS, AIM_JOYSTICK, TOGGLE_RECOIL, TOGGLE_STRAFE, SWITCH_PROFILE }
+enum class GamepadButtonType { BUTTON, MOVEMENT_JOYSTICK, CAMERA_JOYSTICK }
 enum class CameraMode { SWIPE, JOYSTICK }
 enum class AimCurve { LINEAR, STANDARD, DYNAMIC, DYNAMIC_BOOST }
 
@@ -125,6 +126,7 @@ data class GamepadButtonConfig(
     var role: GamepadButtonRole = GamepadButtonRole.NORMAL,
     var comboKey: String = "",
     var rapidJitter: Float = 0f,
+    var type: GamepadButtonType = GamepadButtonType.BUTTON,
 ) {
     fun toJson() = JSONObject().apply {
         put("id", id)
@@ -138,6 +140,7 @@ data class GamepadButtonConfig(
         put("role", role.name)
         put("combo", comboKey)
         put("jitter", rapidJitter.toDouble())
+        put("type", type.name)
     }
 
     companion object {
@@ -155,6 +158,8 @@ data class GamepadButtonConfig(
                 .getOrDefault(GamepadButtonRole.NORMAL),
             comboKey = o.optString("combo", ""),
             rapidJitter = o.optDouble("jitter", 0.0).toFloat().coerceIn(0f, 1f),
+            type = runCatching { GamepadButtonType.valueOf(o.optString("type", "BUTTON")) }
+                .getOrDefault(GamepadButtonType.BUTTON),
         )
     }
 }
@@ -237,7 +242,7 @@ object GamepadMappingRepository {
         append("${s.cursorSpeed},${s.aimRadius},${s.aimDeadzone}\n")
         profile.buttons.forEach { b ->
             append("B,${b.gamepadKey},${b.x},${b.y},${b.radius},${b.mode.ordinal},${b.rapidHz},")
-            append("${b.role.ordinal},${b.comboKey.replace(',', ';')},${b.rapidJitter}\n")
+            append("${b.role.ordinal},${b.comboKey.replace(',', ';')},${b.rapidJitter},${b.type.ordinal}\n")
         }
     }
 
@@ -249,10 +254,43 @@ object GamepadMappingRepository {
             pkg, mutableProfiles.value[pkg]?.let(::payload).orEmpty())
     }
 
+    /** Sensible PS4/DualShock layout: face buttons, shoulders, triggers, D-pad and both sticks. */
+    private fun defaultButtons(): MutableList<GamepadButtonConfig> {
+        val keys = listOf(
+            "BUTTON_A" to (0.74f to 0.66f),
+            "BUTTON_B" to (0.82f to 0.58f),
+            "BUTTON_X" to (0.66f to 0.58f),
+            "BUTTON_Y" to (0.74f to 0.50f),
+            "BUTTON_L1" to (0.14f to 0.14f),
+            "BUTTON_R1" to (0.86f to 0.14f),
+            "TRIGGER_L2" to (0.14f to 0.06f),
+            "TRIGGER_R2" to (0.86f to 0.06f),
+            "HAT_UP" to (0.24f to 0.50f),
+            "HAT_DOWN" to (0.24f to 0.66f),
+            "HAT_LEFT" to (0.16f to 0.58f),
+            "HAT_RIGHT" to (0.32f to 0.58f),
+            "BUTTON_START" to (0.56f to 0.90f),
+            "BUTTON_SELECT" to (0.44f to 0.90f),
+            "BUTTON_PADDLE1" to (0.10f to 0.80f),
+            "BUTTON_PADDLE2" to (0.20f to 0.86f),
+            "BUTTON_PADDLE3" to (0.80f to 0.86f),
+            "BUTTON_PADDLE4" to (0.90f to 0.80f),
+        )
+        val out = keys.mapIndexed { i, (key, pos) ->
+            GamepadButtonConfig("default_$i", key.removePrefix("BUTTON_"), key, pos.first, pos.second)
+        }.toMutableList()
+        out.add(GamepadButtonConfig("movement_stick", "Movement stick", "LEFT_STICK", 0.20f, 0.72f,
+            radius = 0.10f, role = GamepadButtonRole.AIM_JOYSTICK,
+            type = GamepadButtonType.MOVEMENT_JOYSTICK))
+        out.add(GamepadButtonConfig("camera_stick", "Camera stick", "RIGHT_STICK", 0.74f, 0.68f,
+            radius = 0.12f, type = GamepadButtonType.CAMERA_JOYSTICK))
+        return out
+    }
+
     fun addApp(ctx: Context?, pkg: String, label: String): GamepadAppProfile {
         val existing = mutableProfiles.value[pkg]
         if (existing != null) return existing
-        val profile = GamepadAppProfile(pkg, label.ifEmpty { pkg })
+        val profile = GamepadAppProfile(pkg, label.ifEmpty { pkg }, buttons = defaultButtons())
         mutableProfiles.value = mutableProfiles.value + (pkg to profile)
         persist(ctx)
         push(ctx, pkg)

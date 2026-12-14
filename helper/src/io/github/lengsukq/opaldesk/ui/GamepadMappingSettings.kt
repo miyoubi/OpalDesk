@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.ui
 
+import android.content.Context
+import android.hardware.input.InputManager
+import android.view.InputDevice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +24,11 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
+import io.github.lengsukq.opaldesk.fetchGamepadState
 import io.github.lengsukq.opaldesk.gamepad.GamepadMappingRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Per-app gamepad profiles, shown like the Performance HUD's app list. */
 @Composable
@@ -31,7 +38,23 @@ internal fun GamepadMappingSettings() {
     val scene by BridgeClient.sceneFlow.collectAsState()
     var installed by remember { mutableStateOf(emptyList<InstalledAppEntry>()) }
     var query by remember { mutableStateOf("") }
+    var gamepadState by remember { mutableStateOf("{}") }
+    var connectedPads by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { installed = AppCatalogRepository.loadLaunchableApps(ctx) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            gamepadState = withContext(Dispatchers.IO) { BridgeClient.fetchGamepadState() }
+            delay(400L)
+        }
+    }
+    LaunchedEffect(Unit) {
+        val im = ctx.getSystemService(Context.INPUT_SERVICE) as? InputManager
+        connectedPads = im?.inputDeviceIds?.asIterable()?.mapNotNull { id ->
+            im.getInputDevice(id)?.takeIf { device ->
+                device.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0
+            }?.name
+        }.orEmpty()
+    }
 
     val added = profiles.keys
     val running = scene.visibleWindows
@@ -42,6 +65,10 @@ internal fun GamepadMappingSettings() {
         .sortedWith(compareBy({ it.pkg !in added }, { it.label.lowercase() }))
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OpalText("Gamepad test", fontSize = 12.5.sp)
+        OpalText("Connected: ${connectedPads.joinToString().ifEmpty { "none" }}", fontSize = 11.sp,
+            color = OpalPalette.TextSecondary)
+        OpalText(gamepadState, fontSize = 10.sp, color = OpalPalette.TextSecondary)
         OpalText("Gamepad mappings (${added.size} selected)", fontSize = 12.5.sp)
         OpalText("Each app has its own buttons and camera settings.", fontSize = 11.sp,
             color = OpalPalette.TextSecondary)

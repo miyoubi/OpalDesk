@@ -2,6 +2,12 @@ package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 
+internal fun BridgeClient.fetchGamepadState(): String = getService()?.let { svc ->
+    runCatching {
+        transact(svc, BridgeProtocol.Tx.GET_GAMEPAD_STATE, false, { }) { it.readString().orEmpty() }
+    }.getOrDefault("{}")
+} ?: "{}"
+
 /** Pushes one app's gamepad mapping to the daemon's privileged input engine. */
 internal fun BridgeClient.pushGamepadGyroAsync(dx: Float, dy: Float) {
     if (dx == 0f && dy == 0f) return

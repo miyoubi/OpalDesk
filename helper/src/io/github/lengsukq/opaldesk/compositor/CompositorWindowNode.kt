@@ -614,6 +614,21 @@ fun CompositorWindowFrameNode(
                             BarComponentId.MORE -> renderMore()
                         }
                     }
+                    if (gamepadEditorOpen) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .zIndex(20_000f)
+                                .pointerInput(Unit) { },
+                        ) {
+                            io.github.lengsukq.opaldesk.ui.GamepadMappingEditor(
+                                packageName = currentWin.pkg,
+                                windowId = currentWin.windowId,
+                                onDismiss = onCloseGamepadEditor,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
 
             }
@@ -693,22 +708,6 @@ fun CompositorWindowFrameNode(
             ResizeHandleZone(ResizeEdge.SW, Alignment.BottomStart, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
             ResizeHandleZone(ResizeEdge.NE, Alignment.TopEnd, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
             ResizeHandleZone(ResizeEdge.NW, Alignment.TopStart, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-        }
-
-        if (gamepadEditorOpen) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .zIndex(20_000f)
-                    .pointerInput(Unit) { },
-            ) {
-                io.github.lengsukq.opaldesk.ui.GamepadMappingEditor(
-                    packageName = currentWin.pkg,
-                    windowId = currentWin.windowId,
-                    onDismiss = onCloseGamepadEditor,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
         }
     }
 }

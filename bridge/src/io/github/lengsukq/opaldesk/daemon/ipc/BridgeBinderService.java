@@ -1274,6 +1274,11 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_GET_GAMEPAD_STATE: {
+                if (reply != null) reply.writeString(
+                    io.github.lengsukq.opaldesk.daemon.input.GamepadMappingEngine.INSTANCE.stateJson());
+                return true;
+            }
             case BridgeProtocol.TX_GAMEPAD_GYRO: {
                 float dx = data != null && data.dataAvail() >= 4 ? data.readFloat() : 0f;
                 float dy = data != null && data.dataAvail() >= 4 ? data.readFloat() : 0f;

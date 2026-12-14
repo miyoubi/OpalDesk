@@ -146,6 +146,7 @@ enum BridgeTransactionPolicy {
             case TX_SET_EXTERNAL_GESTURE_NAV:
             case TX_SET_GAMEPAD_MAPPING:
             case TX_GAMEPAD_GYRO:
+            case TX_GET_GAMEPAD_STATE:
             case TX_SHUTDOWN:
                 return CORE;
             default:
